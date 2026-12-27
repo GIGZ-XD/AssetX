@@ -278,6 +278,68 @@ export default function AIInsights() {
                 </ResponsiveContainer>
               </div>
             </div>
+            <div className="rounded-lg border bg-card p-4">
+              <h2 className="font-semibold text-sm mb-3">Revenue Split-Up: COGS, Expenses & Net Profit ({cur})</h2>
+              <div className="h-64">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={perf?.cost_split || []}
+                      dataKey="value"
+                      nameKey="name"
+                      innerRadius={55}
+                      outerRadius={85}
+                      paddingAngle={3}
+                    >
+                      {(perf?.cost_split || []).map((entry: any, i: number) => (
+                        <Cell
+                          key={i}
+                          fill={
+                            entry.name === 'Net Operating Profit'
+                              ? 'var(--chart-profit)'
+                              : entry.name === 'COGS (Product Cost)'
+                              ? 'var(--chart-revenue)'
+                              : PIE_COLORS[(i + 2) % PIE_COLORS.length]
+                          }
+                        />
+                      ))}
+                    </Pie>
+                    <Tooltip />
+                    <Legend />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="rounded-lg border bg-card p-4">
+              <h2 className="font-semibold text-sm mb-3">Operating Expense Breakdown ({cur})</h2>
+              {(perf?.expense_breakdown || []).length === 0 ? (
+                <div className="h-64 flex items-center justify-center text-sm text-muted-foreground">
+                  No operating expenses recorded in this period.
+                </div>
+              ) : (
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={perf.expense_breakdown}
+                        dataKey="amount"
+                        nameKey="category"
+                        innerRadius={55}
+                        outerRadius={85}
+                        paddingAngle={3}
+                      >
+                        {perf.expense_breakdown.map((_: any, i: number) => (
+                          <Cell key={i} fill={PIE_COLORS[(i + 2) % PIE_COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip />
+                      <Legend />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="rounded-lg border bg-card p-4">
