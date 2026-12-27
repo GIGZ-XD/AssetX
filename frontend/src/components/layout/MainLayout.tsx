@@ -10,6 +10,7 @@ import {
   Users,
   FileBarChart,
   BrainCircuit,
+  Bot,
   Settings,
   LogOut,
   Moon,
@@ -31,6 +32,7 @@ const navItems = [
   { to: '/suppliers', label: 'Suppliers', icon: Users },
   { to: '/reports', label: 'Reports', icon: FileBarChart },
   { to: '/ai-insights', label: 'Edge AI Insights', icon: BrainCircuit },
+  { to: '/ai-assistant', label: 'AI Assistant', icon: Bot },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 

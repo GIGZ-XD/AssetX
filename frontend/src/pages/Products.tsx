@@ -21,6 +21,7 @@ export default function Products() {
   const [currentStock, setCurrentStock] = useState('0');
   const [minThreshold, setMinThreshold] = useState('5');
   const [newCategory, setNewCategory] = useState('');
+  const [categoryMsg, setCategoryMsg] = useState('');
   const [error, setError] = useState('');
 
   const { data: products = [], isLoading } = useQuery<Product[]>({
@@ -64,10 +65,21 @@ export default function Products() {
   });
 
   const createCategory = useMutation({
-    mutationFn: async () => api.post('/products/categories', { name: newCategory }),
+    mutationFn: async () => api.post('/products/categories', { name: newCategory.trim() }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['categories'] });
+      setCategoryMsg(`Category "${newCategory.trim()}" added.`);
       setNewCategory('');
+      setTimeout(() => setCategoryMsg(''), 3000);
+    },
+    onError: (err: any) => {
+      const detail = err.response?.data?.detail;
+      const msg = Array.isArray(detail)
+        ? detail.map((d: any) => d.msg).join(', ')
+        : typeof detail === 'string'
+        ? detail
+        : 'Failed to add category';
+      setCategoryMsg(msg);
     },
   });
 
@@ -205,21 +217,46 @@ export default function Products() {
             className="w-full rounded-md border bg-card pl-9 pr-3 py-2 text-sm"
           />
         </div>
-        <div className="flex gap-2">
-          <input
-            type="text"
-            placeholder="New category..."
-            value={newCategory}
-            onChange={(e) => setNewCategory(e.target.value)}
-            className="rounded-md border bg-card px-3 py-2 text-sm"
-          />
-          <button
-            type="button"
-            onClick={() => newCategory && createCategory.mutate()}
-            className="rounded-md border bg-card px-3 py-2 text-sm hover:bg-accent"
+        <div className="flex flex-col items-end gap-1.5">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (newCategory.trim().length >= 2) {
+                createCategory.mutate();
+              } else {
+                setCategoryMsg('Category name must be at least 2 characters.');
+              }
+            }}
+            className="flex gap-2"
           >
-            Add Category
-          </button>
+            <input
+              type="text"
+              placeholder="New category..."
+              value={newCategory}
+              onChange={(e) => {
+                setNewCategory(e.target.value);
+                if (categoryMsg) setCategoryMsg('');
+              }}
+              className="rounded-md border bg-card px-3 py-2 text-sm"
+            />
+            <button
+              type="submit"
+              disabled={createCategory.isPending}
+              className="rounded-md bg-secondary text-secondary-foreground border px-3 py-2 text-sm font-medium hover:bg-accent disabled:opacity-50"
+            >
+              {createCategory.isPending ? 'Adding...' : 'Add Category'}
+            </button>
+          </form>
+          {categoryMsg && <p className="text-xs text-muted-foreground">{categoryMsg}</p>}
+          {categories.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 justify-end">
+              {categories.map((c) => (
+                <span key={c.id} className="text-xs px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
+                  {c.name}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

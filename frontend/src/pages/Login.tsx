@@ -34,7 +34,13 @@ export default function Login() {
       const res = await api.post('/auth/login-json', { username, password });
       await login(res.data.access_token);
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Authentication failed');
+      const detail = err.response?.data?.detail;
+      const msg = Array.isArray(detail)
+        ? detail.map((d: any) => d.msg || JSON.stringify(d)).join(', ')
+        : typeof detail === 'string'
+        ? detail
+        : 'Authentication failed';
+      setError(msg);
     } finally {
       setSubmitting(false);
     }
