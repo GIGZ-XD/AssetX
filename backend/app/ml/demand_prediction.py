@@ -75,6 +75,10 @@ def predict_product_demand(db: Session, business_id: int, horizon_days: int = 7)
         next_14d = round(sum(daily_preds[:14]), 2)
         next_30d = round(sum(daily_preds[:30]), 2)
 
+        unit_price = float(product.selling_price)
+        unit_cost = float(product.purchase_price)
+        unit_margin = unit_price - unit_cost
+
         predictions.append(
             {
                 "product_id": product.id,
@@ -85,13 +89,25 @@ def predict_product_demand(db: Session, business_id: int, horizon_days: int = 7)
                 "predicted_next_7_days": next_7d,
                 "predicted_next_14_days": next_14d,
                 "predicted_next_30_days": next_30d,
+                "projected_revenue_7d": round(next_7d * unit_price, 2),
+                "projected_revenue_30d": round(next_30d * unit_price, 2),
+                "projected_profit_7d": round(next_7d * unit_margin, 2),
+                "projected_profit_30d": round(next_30d * unit_margin, 2),
             }
         )
+
+    totals = {
+        "projected_revenue_7d": round(sum(p["projected_revenue_7d"] for p in predictions), 2),
+        "projected_revenue_30d": round(sum(p["projected_revenue_30d"] for p in predictions), 2),
+        "projected_profit_7d": round(sum(p["projected_profit_7d"] for p in predictions), 2),
+        "projected_profit_30d": round(sum(p["projected_profit_30d"] for p in predictions), 2),
+    }
 
     return {
         "model_available": True,
         "algorithm": meta.algorithm,
         "model_version": meta.version,
         "trained_at": meta.trained_at.isoformat(),
+        "totals": totals,
         "predictions": predictions,
     }

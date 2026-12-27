@@ -2,22 +2,17 @@ import React, { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bot, Send, Upload, CheckCircle2, XCircle, FileSpreadsheet, AlertTriangle } from 'lucide-react';
 import { api } from '@/services/api';
+import { useAuth } from '@/context/AuthContext';
+import type { Product } from '@/types';
 
 interface ChatMessage {
   role: 'user' | 'assistant';
   text: string;
   actionId?: string;
   preview?: any;
+  options?: string[];
   data?: any;
 }
-
-const SUGGESTIONS = [
-  'Show today\'s revenue',
-  'Which products are running low?',
-  'Add 20 units of Rice to stock',
-  'Sold 2 Milk and 1 Biscuits today',
-  'Predict demand for the next 7 days',
-];
 
 function formatKey(key: string) {
   return key.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
@@ -80,9 +75,24 @@ function renderDataView(data: any) {
 }
 
 export default function AIAssistant() {
+  const { business } = useAuth();
+  const bizId = business?.id ?? 0;
   const qc = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [tab, setTab] = useState<'chat' | 'import'>('chat');
+
+  const { data: products = [] } = useQuery<Product[]>({
+    queryKey: ['products', bizId],
+    queryFn: async () => (await api.get('/products')).data,
+  });
+
+  const suggestions = [
+    "Show today's revenue",
+    'Which products are running low?',
+    ...(products[0] ? [`Check stock of ${products[0].name}`] : []),
+    ...(products[1] ? [`Order 10 ${products[1].name}`] : []),
+    'Predict demand for the next 7 days',
+  ];
 
   // Chat state
   const [messages, setMessages] = useState<ChatMessage[]>([
@@ -112,6 +122,7 @@ export default function AIAssistant() {
           text: res.reply || 'Done.',
           actionId: res.action_id,
           preview: res.preview,
+          options: res.options,
           data: res.data,
         },
       ]);
@@ -250,7 +261,7 @@ export default function AIAssistant() {
       {tab === 'chat' ? (
         <div className="flex-1 flex flex-col rounded-lg border bg-card overflow-hidden min-h-[500px]">
           <div className="p-3 border-b bg-muted/30 flex flex-wrap gap-1.5">
-            {SUGGESTIONS.map((s) => (
+            {suggestions.map((s) => (
               <button
                 key={s}
                 onClick={() => setInput(s)}
@@ -270,6 +281,23 @@ export default function AIAssistant() {
                   }`}
                 >
                   <p className="whitespace-pre-wrap">{m.text}</p>
+
+                  {m.options && m.options.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {m.options.map((opt) => (
+                        <button
+                          key={opt}
+                          onClick={() => {
+                            setMessages((prev) => [...prev, { role: 'user', text: opt }]);
+                            chatMutation.mutate(opt);
+                          }}
+                          className="text-xs px-2.5 py-1 rounded-md border bg-card text-foreground hover:bg-accent"
+                        >
+                          {opt}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                   {m.preview && (
                     <div className="rounded border bg-card text-foreground p-3 space-y-2 text-xs">

@@ -1,10 +1,29 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BrainCircuit, RefreshCw, TrendingUp, Boxes, Cpu, Sparkles } from 'lucide-react';
+import {
+  AreaChart,
+  Area,
+  BarChart,
+  Bar,
+  LineChart,
+  Line,
+  PieChart,
+  Pie,
+  Cell,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  ResponsiveContainer,
+} from 'recharts';
+import { BrainCircuit, RefreshCw, TrendingUp, Boxes, Sparkles, Cpu } from 'lucide-react';
 import { api } from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
 
 type Tab = 'performance' | 'inventory' | 'predictive' | 'models';
+
+const PIE_COLORS = ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444', '#06b6d4'];
 
 export default function AIInsights() {
   const { business } = useAuth();
@@ -16,6 +35,26 @@ export default function AIInsights() {
   const { data: perf } = useQuery({
     queryKey: ['insights-performance', bizId],
     queryFn: async () => (await api.get('/insights/performance')).data,
+  });
+
+  const { data: revenueSeries = [] } = useQuery<any[]>({
+    queryKey: ['insights-revenue-series', bizId],
+    queryFn: async () => (await api.get('/analytics/revenue?days=30')).data,
+  });
+
+  const { data: categorySales = [] } = useQuery<any[]>({
+    queryKey: ['insights-category-sales', bizId],
+    queryFn: async () => (await api.get('/analytics/sales-by-category')).data,
+  });
+
+  const { data: topProducts = [] } = useQuery<any[]>({
+    queryKey: ['insights-top-products', bizId],
+    queryFn: async () => (await api.get('/analytics/top-products?limit=6')).data,
+  });
+
+  const { data: purchasesVsSales = [] } = useQuery<any[]>({
+    queryKey: ['insights-pvs', bizId],
+    queryFn: async () => (await api.get('/analytics/purchases-vs-sales')).data,
   });
 
   const { data: invIntel } = useQuery({
@@ -48,6 +87,41 @@ export default function AIInsights() {
   });
 
   const kpis = perf?.kpis;
+
+  const revChartData = revenueSeries.map((r) => {
+    const rev = Number(r.revenue);
+    const gp = Number(r.gross_profit);
+    return {
+      date: r.date,
+      revenue: rev,
+      gross_profit: gp,
+      margin_pct: rev > 0 ? Number(((gp / rev) * 100).toFixed(1)) : 0,
+    };
+  });
+
+  const catData = categorySales.map((c) => ({
+    name: c.category,
+    value: Number(c.revenue),
+  }));
+
+  const topProdData = topProducts.map((p) => ({
+    name: p.name,
+    revenue: Number(p.total_revenue),
+    units: p.total_sold,
+  }));
+
+  const pvsData = purchasesVsSales.map((p) => ({
+    date: p.date,
+    sales: Number(p.sales_revenue),
+    purchases: Number(p.purchase_spending),
+  }));
+
+  const invItems = invIntel?.items || [];
+  const healthCounts = [
+    { name: 'Healthy', value: invItems.filter((i: any) => i.status === 'Healthy').length },
+    { name: 'Low Stock', value: invItems.filter((i: any) => i.status === 'Low Stock').length },
+    { name: 'Out of Stock', value: invItems.filter((i: any) => i.status === 'Out of Stock').length },
+  ].filter((h) => h.value > 0);
 
   return (
     <div className="space-y-6">
@@ -98,12 +172,12 @@ export default function AIInsights() {
             </div>
             <div className="rounded-lg border bg-card p-4">
               <p className="text-xs text-muted-foreground">Gross Profit (30d)</p>
-              <p className="text-xl font-bold mt-1 text-emerald-600">{cur}{Number(kpis?.gross_profit ?? 0).toFixed(2)}</p>
+              <p className="text-xl font-bold mt-1 text-emerald-500">{cur}{Number(kpis?.gross_profit ?? 0).toFixed(2)}</p>
               <p className="text-[11px] text-muted-foreground mt-1">Margin: {kpis?.gross_profit_margin_pct ?? 0}%</p>
             </div>
             <div className="rounded-lg border bg-card p-4">
               <p className="text-xs text-muted-foreground">Operating Expenses (30d)</p>
-              <p className="text-xl font-bold mt-1 text-amber-600">{cur}{Number(kpis?.operating_expenses ?? 0).toFixed(2)}</p>
+              <p className="text-xl font-bold mt-1 text-amber-500">{cur}{Number(kpis?.operating_expenses ?? 0).toFixed(2)}</p>
               <p className="text-[11px] text-muted-foreground mt-1">Prev: {cur}{Number(kpis?.prev_operating_expenses ?? 0).toFixed(2)}</p>
             </div>
             <div className="rounded-lg border bg-card p-4">
@@ -119,70 +193,289 @@ export default function AIInsights() {
           </div>
 
           {perf?.insights?.length > 0 && (
-            <div className="rounded-lg border bg-card p-4 space-y-2">
-              <h2 className="font-semibold text-sm">Automatic Business Insights</h2>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                {perf.insights.map((ins: any, idx: number) => (
-                  <div
-                    key={idx}
-                    className={`rounded-md border p-3 text-xs space-y-1 ${
-                      ins.severity === 'critical'
-                        ? 'border-destructive/40 bg-destructive/10'
-                        : ins.severity === 'warning'
-                        ? 'border-amber-500/40 bg-amber-500/10'
-                        : ins.severity === 'positive'
-                        ? 'border-emerald-500/40 bg-emerald-500/10'
-                        : 'bg-muted/40'
-                    }`}
-                  >
-                    <p className="font-semibold">{ins.title}</p>
-                    <p className="text-muted-foreground">{ins.detail}</p>
-                  </div>
-                ))}
-              </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {perf.insights.map((ins: any, idx: number) => (
+                <div
+                  key={idx}
+                  className={`rounded-md border p-3 text-xs space-y-1 ${
+                    ins.severity === 'critical'
+                      ? 'border-destructive/40 bg-destructive/10'
+                      : ins.severity === 'warning'
+                      ? 'border-amber-500/40 bg-amber-500/10'
+                      : ins.severity === 'positive'
+                      ? 'border-emerald-500/40 bg-emerald-500/10'
+                      : 'bg-card'
+                  }`}
+                >
+                  <p className="font-semibold">{ins.title}</p>
+                  <p className="text-muted-foreground">{ins.detail}</p>
+                </div>
+              ))}
             </div>
           )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="rounded-lg border bg-card p-4">
+              <h2 className="font-semibold text-sm mb-3">Revenue & Gross Profit Trend (30 Days)</h2>
+              <div className="h-64">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={revChartData} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
+                    <XAxis dataKey="date" tick={{ fontSize: 11 }} />
+                    <YAxis tick={{ fontSize: 11 }} domain={[0, 'auto']} />
+                    <Tooltip />
+                    <Legend />
+                    <Area type="monotone" dataKey="revenue" name={`Revenue (${cur})`} stroke="#2563eb" fill="#2563eb" fillOpacity={0.2} />
+                    <Area type="monotone" dataKey="gross_profit" name={`Gross Profit (${cur})`} stroke="#10b981" fill="#10b981" fillOpacity={0.2} />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="rounded-lg border bg-card p-4">
+              <h2 className="font-semibold text-sm mb-3">Gross Profit Margin Trend (%)</h2>
+              <div className="h-64">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={revChartData} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
+                    <XAxis dataKey="date" tick={{ fontSize: 11 }} />
+                    <YAxis tick={{ fontSize: 11 }} domain={[0, 100]} />
+                    <Tooltip />
+                    <Line type="monotone" dataKey="margin_pct" name="Margin (%)" stroke="#8b5cf6" strokeWidth={2} dot={false} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="rounded-lg border bg-card p-4">
+              <h2 className="font-semibold text-sm mb-3">Revenue by Category ({cur})</h2>
+              <div className="h-64">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie data={catData} dataKey="value" nameKey="name" innerRadius={55} outerRadius={85} paddingAngle={3}>
+                      {catData.map((_, i) => (
+                        <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
+                      ))}
+                    </Pie>
+                    <Tooltip />
+                    <Legend />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="rounded-lg border bg-card p-4">
+              <h2 className="font-semibold text-sm mb-3">Top Products by Revenue ({cur})</h2>
+              <div className="h-64">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={topProdData} layout="vertical" margin={{ top: 5, right: 20, left: 20, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
+                    <XAxis type="number" tick={{ fontSize: 11 }} />
+                    <YAxis dataKey="name" type="category" width={110} tick={{ fontSize: 11 }} />
+                    <Tooltip />
+                    <Bar dataKey="revenue" name={`Revenue (${cur})`} fill="#2563eb" radius={[0, 4, 4, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-lg border bg-card p-4">
+            <h2 className="font-semibold text-sm mb-3">Purchases vs Sales ({cur})</h2>
+            <div className="h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={pvsData} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
+                  <XAxis dataKey="date" tick={{ fontSize: 11 }} />
+                  <YAxis tick={{ fontSize: 11 }} domain={[0, 'auto']} />
+                  <Tooltip />
+                  <Legend />
+                  <Bar dataKey="sales" name={`Sales (${cur})`} fill="#2563eb" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="purchases" name={`Purchases (${cur})`} fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
         </div>
       )}
 
       {tab === 'inventory' && (
-        <div className="rounded-lg border bg-card p-4 space-y-3">
-          <h2 className="font-semibold">Inventory Intelligence (30-Day Velocity & Days Remaining)</h2>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="border-b bg-muted/50 text-left">
-                <tr>
-                  <th className="p-2.5 font-medium">Product</th>
-                  <th className="p-2.5 font-medium">SKU</th>
-                  <th className="p-2.5 font-medium">Stock</th>
-                  <th className="p-2.5 font-medium">Valuation</th>
-                  <th className="p-2.5 font-medium">Sold (30d)</th>
-                  <th className="p-2.5 font-medium">Daily Velocity</th>
-                  <th className="p-2.5 font-medium">Est. Days Left</th>
-                  <th className="p-2.5 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(invIntel?.items || []).map((it: any) => (
-                  <tr key={it.product_id} className="border-b last:border-0">
-                    <td className="p-2.5 font-medium">{it.name}</td>
-                    <td className="p-2.5 text-muted-foreground">{it.sku}</td>
-                    <td className="p-2.5">{it.current_stock}</td>
-                    <td className="p-2.5">{cur}{Number(it.valuation).toFixed(2)}</td>
-                    <td className="p-2.5">{it.sold_last_30d}</td>
-                    <td className="p-2.5">{it.daily_velocity}/day</td>
-                    <td className="p-2.5">{it.estimated_days_remaining !== null ? `${it.estimated_days_remaining}d` : 'N/A'}</td>
-                    <td className="p-2.5">{it.status}</td>
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="rounded-lg border bg-card p-4">
+              <h2 className="font-semibold text-sm mb-3">Stock Health Distribution</h2>
+              <div className="h-60">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie data={healthCounts} dataKey="value" nameKey="name" innerRadius={50} outerRadius={80} paddingAngle={3}>
+                      {healthCounts.map((entry, i) => (
+                        <Cell
+                          key={i}
+                          fill={entry.name === 'Healthy' ? '#10b981' : entry.name === 'Low Stock' ? '#f59e0b' : '#ef4444'}
+                        />
+                      ))}
+                    </Pie>
+                    <Tooltip />
+                    <Legend />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="rounded-lg border bg-card p-4">
+              <h2 className="font-semibold text-sm mb-3">Inventory Valuation by Product ({cur})</h2>
+              <div className="h-60">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={invItems} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
+                    <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                    <YAxis tick={{ fontSize: 11 }} />
+                    <Tooltip />
+                    <Bar dataKey="valuation" name={`Valuation (${cur})`} fill="#8b5cf6" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-lg border bg-card p-4 space-y-3">
+            <h2 className="font-semibold">Inventory Intelligence (30-Day Velocity & Days Remaining)</h2>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="border-b bg-muted/50 text-left">
+                  <tr>
+                    <th className="p-2.5 font-medium">Product</th>
+                    <th className="p-2.5 font-medium">SKU</th>
+                    <th className="p-2.5 font-medium">Stock</th>
+                    <th className="p-2.5 font-medium">Valuation</th>
+                    <th className="p-2.5 font-medium">Sold (30d)</th>
+                    <th className="p-2.5 font-medium">Daily Velocity</th>
+                    <th className="p-2.5 font-medium">Est. Days Left</th>
+                    <th className="p-2.5 font-medium">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {invItems.map((it: any) => (
+                    <tr key={it.product_id} className="border-b last:border-0">
+                      <td className="p-2.5 font-medium">{it.name}</td>
+                      <td className="p-2.5 text-muted-foreground">{it.sku}</td>
+                      <td className="p-2.5">{it.current_stock}</td>
+                      <td className="p-2.5">{cur}{Number(it.valuation).toFixed(2)}</td>
+                      <td className="p-2.5">{it.sold_last_30d}</td>
+                      <td className="p-2.5">{it.daily_velocity}/day</td>
+                      <td className="p-2.5">{it.estimated_days_remaining !== null ? `${it.estimated_days_remaining}d` : 'N/A'}</td>
+                      <td className="p-2.5">{it.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
 
       {tab === 'predictive' && (
         <div className="space-y-6">
+          {forecast?.model_available && forecast?.totals && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="rounded-lg border bg-card p-4">
+                <p className="text-xs text-muted-foreground">Projected Revenue (7d)</p>
+                <p className="text-xl font-bold mt-1 text-blue-500">{cur}{Number(forecast.totals.projected_revenue_7d).toLocaleString()}</p>
+              </div>
+              <div className="rounded-lg border bg-card p-4">
+                <p className="text-xs text-muted-foreground">Projected Gross Profit (7d)</p>
+                <p className="text-xl font-bold mt-1 text-emerald-500">{cur}{Number(forecast.totals.projected_profit_7d).toLocaleString()}</p>
+              </div>
+              <div className="rounded-lg border bg-card p-4">
+                <p className="text-xs text-muted-foreground">Projected Revenue (30d)</p>
+                <p className="text-xl font-bold mt-1 text-blue-500">{cur}{Number(forecast.totals.projected_revenue_30d).toLocaleString()}</p>
+              </div>
+              <div className="rounded-lg border bg-card p-4">
+                <p className="text-xs text-muted-foreground">Projected Gross Profit (30d)</p>
+                <p className="text-xl font-bold mt-1 text-emerald-500">{cur}{Number(forecast.totals.projected_profit_30d).toLocaleString()}</p>
+              </div>
+            </div>
+          )}
+
+          {forecast?.model_available && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="rounded-lg border bg-card p-4">
+                <h2 className="font-semibold text-sm mb-3">Predicted Demand (7-Day vs 30-Day Units)</h2>
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={forecast.predictions} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
+                      <XAxis dataKey="product_name" tick={{ fontSize: 11 }} />
+                      <YAxis tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Legend />
+                      <Bar dataKey="predicted_next_7_days" name="Next 7 Days (Units)" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="predicted_next_30_days" name="Next 30 Days (Units)" fill="#2563eb" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              <div className="rounded-lg border bg-card p-4">
+                <h2 className="font-semibold text-sm mb-3">30-Day Projected Revenue vs Gross Profit ({cur})</h2>
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={forecast.predictions} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
+                      <XAxis dataKey="product_name" tick={{ fontSize: 11 }} />
+                      <YAxis tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Legend />
+                      <Bar dataKey="projected_revenue_30d" name={`Projected Revenue (${cur})`} fill="#2563eb" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="projected_profit_30d" name={`Projected Profit (${cur})`} fill="#10b981" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              <div className="rounded-lg border bg-card p-4">
+                <h2 className="font-semibold text-sm mb-3">30-Day Projected Revenue Share by Product ({cur})</h2>
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={forecast.predictions}
+                        dataKey="projected_revenue_30d"
+                        nameKey="product_name"
+                        innerRadius={55}
+                        outerRadius={85}
+                        paddingAngle={3}
+                      >
+                        {forecast.predictions.map((_: any, i: number) => (
+                          <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip />
+                      <Legend />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              <div className="rounded-lg border bg-card p-4">
+                <h2 className="font-semibold text-sm mb-3">7-Day Projected Revenue vs Gross Profit ({cur})</h2>
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={forecast.predictions} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
+                      <XAxis dataKey="product_name" tick={{ fontSize: 11 }} />
+                      <YAxis tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Legend />
+                      <Bar dataKey="projected_revenue_7d" name={`7-Day Revenue (${cur})`} fill="#8b5cf6" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="projected_profit_7d" name={`7-Day Profit (${cur})`} fill="#10b981" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="rounded-lg border bg-card p-4 space-y-3">
             <h2 className="font-semibold">Restocking Recommendations</h2>
             <div className="overflow-x-auto">
