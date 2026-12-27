@@ -119,3 +119,4 @@ class ChatRequest(BaseModel):
 
 class ActionConfirmRequest(BaseModel):
     action_id: str
+    override_params: dict[str, Any] | None = None
