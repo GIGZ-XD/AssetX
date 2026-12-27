@@ -1,105 +1,130 @@
-from datetime import datetime, timezone
-from pathlib import Path
-import joblib
-import numpy as np
-from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
-from sklearn.linear_model import LinearRegression
-from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
-from sklearn.tree import DecisionTreeRegressor
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.ml.data_extraction import extract_daily_sales_dataframe
 from app.ml.feature_engineering import FEATURE_COLUMNS, build_features
-from app.models.ml_metadata import ModelMetadata
+from app.ml.model_evaluation import walk_forward_evaluate
+from app.ml.model_manager import save_model_atomically
 
 MIN_TRAINING_ROWS = 14
+MIN_DISTINCT_DATES = 7
+
+
+def assess_data_sufficiency(db: Session, business_id: int) -> dict:
+    """Assess whether a business has enough historical sales data for V3 walk-forward ML."""
+    daily_df = extract_daily_sales_dataframe(db, business_id)
+    if daily_df.empty:
+        return {
+            "sufficient": False,
+            "tier": "insufficient",
+            "distinct_dates": 0,
+            "total_rows": 0,
+            "product_count": 0,
+            "min_date": None,
+            "max_date": None,
+            "recommended_action": "Record more daily sales or import historical sales to enable ML forecasting.",
+            "message": "No historical sales data available for this business.",
+        }
+
+    feat_df = build_features(daily_df)
+    distinct_dates = int(feat_df["date"].nunique()) if not feat_df.empty else 0
+    total_rows = int(len(feat_df))
+    product_count = int(feat_df["product_id"].nunique()) if not feat_df.empty else 0
+    min_date = str(feat_df["date"].min().date()) if not feat_df.empty else None
+    max_date = str(feat_df["date"].max().date()) if not feat_df.empty else None
+
+    if total_rows < MIN_TRAINING_ROWS or distinct_dates < MIN_DISTINCT_DATES:
+        return {
+            "sufficient": False,
+            "tier": "insufficient",
+            "distinct_dates": distinct_dates,
+            "total_rows": total_rows,
+            "product_count": product_count,
+            "min_date": min_date,
+            "max_date": max_date,
+            "recommended_action": (
+                f"Need at least {MIN_DISTINCT_DATES} distinct sales dates and {MIN_TRAINING_ROWS} product-day rows "
+                f"(currently {distinct_dates} dates, {total_rows} rows)."
+            ),
+            "message": f"Insufficient historical sales data ({distinct_dates} distinct dates, {total_rows} rows).",
+        }
+
+    if distinct_dates < 28:
+        tier = "minimal"
+        msg = f"Minimal history ({distinct_dates} distinct dates). Walk-forward validation uses short windows; accuracy improves after 28+ days."
+    elif distinct_dates < 60:
+        tier = "standard"
+        msg = f"Standard history ({distinct_dates} distinct dates). Multi-fold walk-forward validation enabled."
+    else:
+        tier = "rich"
+        msg = f"Rich history ({distinct_dates} distinct dates). Full expanding-window walk-forward validation enabled."
+
+    return {
+        "sufficient": True,
+        "tier": tier,
+        "distinct_dates": distinct_dates,
+        "total_rows": total_rows,
+        "product_count": product_count,
+        "min_date": min_date,
+        "max_date": max_date,
+        "recommended_action": "Ready for model training and evaluation.",
+        "message": msg,
+    }
 
 
 def train_and_select_best_model(db: Session, business_id: int) -> dict:
-    """Train 4 local Scikit-learn models on chronological split for a specific business."""
+    """Train and evaluate V3 ML + baseline candidates using walk-forward validation for a business."""
     daily_df = extract_daily_sales_dataframe(db, business_id)
     feat_df = build_features(daily_df)
 
-    if feat_df.empty or len(feat_df) < MIN_TRAINING_ROWS:
+    distinct_dates = int(feat_df["date"].nunique()) if not feat_df.empty else 0
+    if feat_df.empty or len(feat_df) < MIN_TRAINING_ROWS or distinct_dates < MIN_DISTINCT_DATES:
         return {
             "trained": False,
-            "message": f"Insufficient historical sales data for ML training (need at least {MIN_TRAINING_ROWS} daily records, found {len(feat_df)}).",
-            "training_rows": len(feat_df),
+            "message": (
+                f"Insufficient historical sales data for ML training "
+                f"(need at least {MIN_TRAINING_ROWS} rows across {MIN_DISTINCT_DATES} distinct dates, "
+                f"found {len(feat_df)} rows across {distinct_dates} dates)."
+            ),
+            "training_rows": int(len(feat_df)),
+            "distinct_dates": distinct_dates,
         }
 
-    split_idx = int(len(feat_df) * 0.8)
-    train_df = feat_df.iloc[:split_idx]
-    test_df = feat_df.iloc[split_idx:]
+    results, best_name, best_model = walk_forward_evaluate(feat_df)
+    if best_model is None or not results:
+        return {
+            "trained": False,
+            "message": "Walk-forward evaluation could not produce a valid model on the available date splits.",
+            "training_rows": int(len(feat_df)),
+            "distinct_dates": distinct_dates,
+        }
 
-    X_train, y_train = train_df[FEATURE_COLUMNS], train_df["quantity"]
-    X_test, y_test = test_df[FEATURE_COLUMNS], test_df["quantity"]
+    best_metrics = next((r for r in results if r["algorithm"] == best_name), results[0])
 
-    candidates = {
-        "LinearRegression": LinearRegression(),
-        "DecisionTreeRegressor": DecisionTreeRegressor(max_depth=6, random_state=42),
-        "RandomForestRegressor": RandomForestRegressor(n_estimators=100, max_depth=8, random_state=42, n_jobs=-1),
-        "GradientBoostingRegressor": GradientBoostingRegressor(n_estimators=100, max_depth=4, random_state=42),
-    }
-
-    best_name = None
-    best_model = None
-    best_metrics = None
-    all_results = []
-
-    for name, model in candidates.items():
-        model.fit(X_train, y_train)
-        preds = np.clip(model.predict(X_test), 0, None)
-        mae = float(mean_absolute_error(y_test, preds))
-        rmse = float(np.sqrt(mean_squared_error(y_test, preds)))
-        r2 = float(r2_score(y_test, preds)) if len(y_test) > 1 else 0.0
-        all_results.append({"algorithm": name, "mae": round(mae, 4), "rmse": round(rmse, 4), "r2": round(r2, 4)})
-
-        if best_metrics is None or rmse < best_metrics["rmse"]:
-            best_name = name
-            best_model = model
-            best_metrics = {"mae": mae, "rmse": rmse, "r2": r2}
-
-    # Refit best model on full dataset for production forecasting
+    # Refit winning model/pipeline on the full historical feature matrix
     best_model.fit(feat_df[FEATURE_COLUMNS], feat_df["quantity"])
 
-    version = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
-    biz_dir = Path(settings.MODELS_DIR) / f"business_{business_id}"
-    biz_dir.mkdir(parents=True, exist_ok=True)
-    model_path = biz_dir / f"demand_model_{version}.joblib"
-    joblib.dump(best_model, model_path)
-
-    # Deactivate previous models for this business only
-    db.query(ModelMetadata).filter(
-        ModelMetadata.business_id == business_id,
-        ModelMetadata.model_name == "demand_forecaster",
-    ).update({"is_active": False})
-
-    meta = ModelMetadata(
+    meta = save_model_atomically(
+        db=db,
         business_id=business_id,
-        model_name="demand_forecaster",
+        model=best_model,
         algorithm=best_name,
-        version=version,
-        file_path=str(model_path),
-        mae=round(best_metrics["mae"], 4),
-        rmse=round(best_metrics["rmse"], 4),
-        r2_score=round(best_metrics["r2"], 4),
-        training_rows=len(feat_df),
-        is_active=True,
-        notes=f"Evaluated 4 models; selected {best_name} by lowest validation RMSE.",
+        metrics=best_metrics,
+        training_rows=int(len(feat_df)),
+        candidates=results,
     )
-    db.add(meta)
-    db.commit()
-    db.refresh(meta)
 
     return {
         "trained": True,
-        "message": f"Successfully trained and selected {best_name}.",
+        "message": f"Successfully trained and selected {best_name} via walk-forward validation.",
         "best_algorithm": best_name,
-        "version": version,
+        "version": meta.version,
         "mae": meta.mae,
         "rmse": meta.rmse,
         "r2_score": meta.r2_score,
+        "wape": best_metrics.get("wape"),
+        "mase": best_metrics.get("mase"),
+        "bias": best_metrics.get("bias"),
         "training_rows": meta.training_rows,
-        "candidates": all_results,
+        "distinct_dates": distinct_dates,
+        "candidates": results,
     }
