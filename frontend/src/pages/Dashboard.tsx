@@ -27,6 +27,11 @@ export default function Dashboard() {
     queryFn: async () => (await api.get('/analytics/revenue?days=30')).data,
   });
 
+  const chartData = revenueSeries.map((r) => ({
+    ...r,
+    revenue: Number(r.revenue),
+  }));
+
   const { data: topProducts = [] } = useQuery<ProductPerformanceItem[]>({
     queryKey: ['top-products'],
     queryFn: async () => (await api.get('/analytics/top-products?limit=5')).data,
@@ -93,10 +98,10 @@ export default function Dashboard() {
           ) : (
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={revenueSeries}>
+                <AreaChart data={chartData} margin={{ top: 12, right: 16, left: 4, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
                   <XAxis dataKey="date" tick={{ fontSize: 12 }} />
-                  <YAxis tick={{ fontSize: 12 }} />
+                  <YAxis tick={{ fontSize: 12 }} domain={[0, 'auto']} />
                   <Tooltip />
                   <Area
                     type="monotone"
