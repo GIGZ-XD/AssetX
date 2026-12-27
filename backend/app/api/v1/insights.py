@@ -64,6 +64,27 @@ def get_business_performance(
 
     net_op_profit = curr_sum.gross_profit - curr_exp
     gp_margin = float((curr_sum.gross_profit / curr_sum.total_revenue * 100).quantize(Decimal("0.01"))) if curr_sum.total_revenue > 0 else 0.0
+    cogs = max(float(curr_sum.total_revenue - curr_sum.gross_profit), 0.0)
+
+    exp_rows = (
+        db.query(Expense.category, func.coalesce(func.sum(Expense.amount), 0).label("amt"))
+        .filter(
+            Expense.business_id == biz.id,
+            Expense.is_voided.is_(False),
+            Expense.expense_date >= start,
+            Expense.expense_date <= end,
+        )
+        .group_by(Expense.category)
+        .order_by(func.sum(Expense.amount).desc())
+        .all()
+    )
+    expense_breakdown = [{"category": r.category, "amount": float(Decimal(str(r.amt)).quantize(Decimal("0.01")))} for r in exp_rows]
+
+    cost_split = [{"name": "COGS (Product Cost)", "value": round(cogs, 2)}]
+    for eb in expense_breakdown:
+        cost_split.append({"name": eb["category"], "value": eb["amount"]})
+    if float(net_op_profit) > 0:
+        cost_split.append({"name": "Net Operating Profit", "value": round(float(net_op_profit), 2)})
 
     # Automatic deterministic insights
     insights = []
@@ -94,6 +115,7 @@ def get_business_performance(
             "revenue": float(curr_sum.total_revenue),
             "prev_revenue": float(prev_sum.total_revenue),
             "revenue_growth_pct": rev_growth,
+            "cogs": round(cogs, 2),
             "gross_profit": float(curr_sum.gross_profit),
             "prev_gross_profit": float(prev_sum.gross_profit),
             "gross_profit_margin_pct": gp_margin,
@@ -103,6 +125,8 @@ def get_business_performance(
             "total_orders": curr_sum.total_sales_count,
             "average_order_value": float(curr_sum.average_order_value),
         },
+        "expense_breakdown": expense_breakdown,
+        "cost_split": cost_split,
         "insights": insights,
     }
 

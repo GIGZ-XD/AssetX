@@ -224,8 +224,8 @@ export default function Dashboard() {
                   <YAxis tick={{ fontSize: 11 }} domain={[0, 'auto']} />
                   <Tooltip />
                   <Legend />
-                  <Line type="monotone" dataKey="revenue" name={`Revenue (${cur})`} stroke="#2563eb" strokeWidth={2} dot={false} />
-                  <Line type="monotone" dataKey="gross_profit" name={`Gross Profit (${cur})`} stroke="#10b981" strokeWidth={2} dot={false} />
+                  <Line type="monotone" dataKey="revenue" name={`Revenue (${cur})`} stroke="var(--chart-revenue)" strokeWidth={2} dot={false} />
+                  <Line type="monotone" dataKey="gross_profit" name={`Gross Profit (${cur})`} stroke="var(--chart-profit)" strokeWidth={2} dot={false} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -248,7 +248,7 @@ export default function Dashboard() {
                   <XAxis dataKey="category" tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} domain={[0, 'auto']} />
                   <Tooltip />
-                  <Bar dataKey="revenue" name={`Revenue (${cur})`} fill="#3b82f6" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="revenue" name={`Revenue (${cur})`} fill="var(--chart-revenue)" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -292,7 +292,7 @@ export default function Dashboard() {
                   <Bar
                     dataKey={topMetric === 'units' ? 'total_sold' : 'total_revenue'}
                     name={topMetric === 'units' ? 'Units Sold' : `Revenue (${cur})`}
-                    fill="#8b5cf6"
+                    fill="var(--chart-forecast)"
                     radius={[0, 4, 4, 0]}
                   />
                 </BarChart>
@@ -318,8 +318,8 @@ export default function Dashboard() {
                   <YAxis tick={{ fontSize: 11 }} />
                   <Tooltip />
                   <Legend />
-                  <Bar dataKey="additions" name="Additions (+)" fill="#10b981" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="reductions" name="Reductions (-)" fill="#ef4444" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="additions" name="Additions (+)" fill="var(--chart-profit)" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="reductions" name="Reductions (-)" fill="var(--chart-danger)" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -345,8 +345,8 @@ export default function Dashboard() {
                   <YAxis tick={{ fontSize: 11 }} domain={[0, 'auto']} />
                   <Tooltip />
                   <Legend />
-                  <Bar dataKey="sales_revenue" name={`Sales Revenue (${cur})`} fill="#2563eb" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="purchase_spending" name={`Purchase Spending (${cur})`} fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="sales_revenue" name={`Sales Revenue (${cur})`} fill="var(--chart-revenue)" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="purchase_spending" name={`Purchase Spending (${cur})`} fill="var(--chart-expense)" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
