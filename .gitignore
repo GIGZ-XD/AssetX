@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+ENV/
+.pytest_cache/
+
+# Node / Frontend
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Local Data & Secrets
+.env
+local_data/database/*.db
+local_data/database/*.db-journal
+local_data/database/*.db-wal
+local_data/models/*.joblib
+local_data/backups/*
+local_data/exports/*
+local_data/logs/*
+!local_data/**/.gitkeep
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
