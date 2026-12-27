@@ -5,8 +5,8 @@ from app.models.product import Product
 from app.models.sale import Sale, SaleItem
 
 
-def extract_daily_sales_dataframe(db: Session) -> pd.DataFrame:
-    """Extract historical daily product sales from SQLite into a clean DataFrame."""
+def extract_daily_sales_dataframe(db: Session, business_id: int) -> pd.DataFrame:
+    """Extract historical daily product sales from SQLite for a specific business."""
     rows = (
         db.query(
             Sale.sale_date,
@@ -16,7 +16,7 @@ def extract_daily_sales_dataframe(db: Session) -> pd.DataFrame:
         )
         .join(SaleItem, SaleItem.sale_id == Sale.id)
         .join(Product, Product.id == SaleItem.product_id)
-        .filter(Sale.status == "completed")
+        .filter(Sale.business_id == business_id, Sale.status == "completed")
         .all()
     )
 

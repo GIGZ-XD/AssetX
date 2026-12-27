@@ -8,10 +8,11 @@ from app.schemas.inventory import StockAdjustmentRequest
 
 def adjust_stock(
     db: Session,
+    business_id: int,
     payload: StockAdjustmentRequest,
     user_id: int | None = None,
 ) -> InventoryMovement:
-    product = db.query(Product).filter(Product.id == payload.product_id).first()
+    product = db.query(Product).filter(Product.id == payload.product_id, Product.business_id == business_id).first()
     if not product:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
 
@@ -35,6 +36,7 @@ def adjust_stock(
     product.current_stock = stock_after
 
     movement = InventoryMovement(
+        business_id=business_id,
         product_id=product.id,
         movement_type=payload.movement_type,
         quantity_change=quantity_change,
@@ -52,11 +54,12 @@ def adjust_stock(
 
 def list_movements(
     db: Session,
+    business_id: int,
     product_id: int | None = None,
     movement_type: str | None = None,
     limit: int = 100,
 ) -> list[InventoryMovement]:
-    query = db.query(InventoryMovement)
+    query = db.query(InventoryMovement).filter(InventoryMovement.business_id == business_id)
     if product_id is not None:
         query = query.filter(InventoryMovement.product_id == product_id)
     if movement_type is not None:

@@ -9,6 +9,7 @@ class InventoryMovement(Base):
     __tablename__ = "inventory_movements"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    business_id: Mapped[int] = mapped_column(Integer, ForeignKey("businesses.id", ondelete="CASCADE"), index=True, nullable=False, default=1)
     product_id: Mapped[int] = mapped_column(Integer, ForeignKey("products.id", ondelete="CASCADE"), index=True, nullable=False)
     movement_type: Mapped[str] = mapped_column(
         String(32), index=True, nullable=False

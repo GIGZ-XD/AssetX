@@ -10,12 +10,19 @@ export interface User {
 export interface Business {
   id: number;
   name: string;
+  business_type: string;
   address?: string;
+  city?: string;
+  description?: string;
   phone?: string;
   email?: string;
   tax_id?: string;
   currency_symbol: string;
+  timezone: string;
   default_tax_rate: number;
+  operating_hours?: string;
+  restocking_preferences?: string;
+  ai_instructions?: string;
 }
 
 export interface Category {

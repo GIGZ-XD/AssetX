@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from decimal import Decimal
-from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
@@ -8,9 +8,11 @@ from app.database.base import Base
 
 class Sale(Base):
     __tablename__ = "sales"
+    __table_args__ = (UniqueConstraint("business_id", "invoice_number", name="uq_sales_business_invoice"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    invoice_number: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    business_id: Mapped[int] = mapped_column(Integer, ForeignKey("businesses.id", ondelete="CASCADE"), index=True, nullable=False, default=1)
+    invoice_number: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     customer_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("customers.id", ondelete="SET NULL"), nullable=True)
     user_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     subtotal: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)

@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.security import create_access_token, get_password_hash, verify_password
 from app.models.business import Business
+from app.models.business_membership import BusinessMembership
 from app.models.user import User
 from app.schemas.auth import SetupAdminRequest
 from app.schemas.user import BusinessUpdate, UserCreate
@@ -32,10 +33,14 @@ def setup_initial_admin(db: Session, payload: SetupAdminRequest) -> User:
 
     business = Business(
         name=payload.business_name,
+        owner_id=user.id,
         currency_symbol=payload.currency_symbol,
         default_tax_rate=Decimal(str(payload.default_tax_rate)),
     )
     db.add(business)
+    db.flush()
+
+    db.add(BusinessMembership(user_id=user.id, business_id=business.id, role="owner", is_default=True))
     db.commit()
     db.refresh(user)
     return user

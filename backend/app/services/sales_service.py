@@ -18,8 +18,8 @@ def _generate_invoice_number() -> str:
     return f"INV-{date_part}-{short_id}"
 
 
-def create_sale(db: Session, payload: SaleCreate, user_id: int | None = None) -> Sale:
-    business = db.query(Business).first()
+def create_sale(db: Session, business_id: int, payload: SaleCreate, user_id: int | None = None) -> Sale:
+    business = db.query(Business).filter(Business.id == business_id).first()
     tax_rate = payload.tax_rate if payload.tax_rate is not None else (
         business.default_tax_rate if business else Decimal("0.00")
     )
@@ -28,7 +28,7 @@ def create_sale(db: Session, payload: SaleCreate, user_id: int | None = None) ->
     sale_items_to_create: list[tuple[Product, int, Decimal, Decimal]] = []
 
     for item in payload.items:
-        product = db.query(Product).filter(Product.id == item.product_id).first()
+        product = db.query(Product).filter(Product.id == item.product_id, Product.business_id == business_id).first()
         if not product or product.is_archived:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -50,6 +50,7 @@ def create_sale(db: Session, payload: SaleCreate, user_id: int | None = None) ->
     total_amount = (taxable + tax_amount).quantize(Decimal("0.01"))
 
     sale = Sale(
+        business_id=business_id,
         invoice_number=_generate_invoice_number(),
         customer_id=payload.customer_id,
         user_id=user_id,
@@ -79,6 +80,7 @@ def create_sale(db: Session, payload: SaleCreate, user_id: int | None = None) ->
         product.current_stock = stock_after
 
         movement = InventoryMovement(
+            business_id=business_id,
             product_id=product.id,
             movement_type="sale",
             quantity_change=-qty,
@@ -98,12 +100,13 @@ def create_sale(db: Session, payload: SaleCreate, user_id: int | None = None) ->
 
 def list_sales(
     db: Session,
+    business_id: int,
     search: str | None = None,
     start_date: datetime | None = None,
     end_date: datetime | None = None,
     limit: int = 100,
 ) -> list[Sale]:
-    query = db.query(Sale).options(joinedload(Sale.items))
+    query = db.query(Sale).options(joinedload(Sale.items)).filter(Sale.business_id == business_id)
     if search:
         query = query.filter(Sale.invoice_number.ilike(f"%{search}%"))
     if start_date:
@@ -113,8 +116,8 @@ def list_sales(
     return query.order_by(Sale.sale_date.desc(), Sale.id.desc()).limit(limit).all()
 
 
-def get_sale(db: Session, sale_id: int) -> Sale:
-    sale = db.query(Sale).options(joinedload(Sale.items)).filter(Sale.id == sale_id).first()
+def get_sale(db: Session, business_id: int, sale_id: int) -> Sale:
+    sale = db.query(Sale).options(joinedload(Sale.items)).filter(Sale.id == sale_id, Sale.business_id == business_id).first()
     if not sale:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sale not found")
     return sale
@@ -122,11 +125,12 @@ def get_sale(db: Session, sale_id: int) -> Sale:
 
 def return_sale_item(
     db: Session,
+    business_id: int,
     sale_id: int,
     payload: SaleReturnRequest,
     user_id: int | None = None,
 ) -> Sale:
-    sale = get_sale(db, sale_id)
+    sale = get_sale(db, business_id, sale_id)
     sale_item = next((i for i in sale.items if i.product_id == payload.product_id), None)
     if not sale_item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found in this sale")
@@ -139,6 +143,7 @@ def return_sale_item(
 
     refund_amount = (sale_item.unit_price * payload.quantity).quantize(Decimal("0.01"))
     ret = ReturnRecord(
+        business_id=business_id,
         sale_id=sale.id,
         product_id=product.id,
         quantity=payload.quantity,
@@ -154,6 +159,7 @@ def return_sale_item(
     product.current_stock = stock_after
 
     movement = InventoryMovement(
+        business_id=business_id,
         product_id=product.id,
         movement_type="return",
         quantity_change=payload.quantity,

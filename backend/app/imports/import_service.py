@@ -14,6 +14,7 @@ from app.models.supplier import Supplier
 
 def execute_import(
     db: Session,
+    business_id: int,
     import_type: str,
     valid_rows: list[dict],
     affect_stock: bool = False,
@@ -22,12 +23,20 @@ def execute_import(
     file_hash: str | None = None,
     allow_duplicate_file: bool = False,
 ) -> dict:
-    """Execute validated import rows inside a single database transaction."""
+    """Execute validated import rows inside a single database transaction for a specific business."""
     if not valid_rows:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No valid rows to import.")
 
     if file_hash and not allow_duplicate_file:
-        existing = db.query(ImportHistory).filter(ImportHistory.file_hash == file_hash).first()
+        existing = (
+            db.query(ImportHistory)
+            .filter(
+                ImportHistory.business_id == business_id,
+                ImportHistory.import_type == import_type,
+                ImportHistory.file_hash == file_hash,
+            )
+            .first()
+        )
         if existing:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -41,20 +50,21 @@ def execute_import(
             for row in valid_rows:
                 cat_id = None
                 if row.get("category"):
-                    cat = db.query(Category).filter(Category.name.ilike(row["category"])).first()
+                    cat = db.query(Category).filter(Category.business_id == business_id, Category.name.ilike(row["category"])).first()
                     if not cat:
-                        cat = Category(name=row["category"])
+                        cat = Category(business_id=business_id, name=row["category"])
                         db.add(cat)
                         db.flush()
                     cat_id = cat.id
 
                 sup_id = None
                 if row.get("supplier"):
-                    sup = db.query(Supplier).filter(Supplier.name.ilike(row["supplier"])).first()
+                    sup = db.query(Supplier).filter(Supplier.business_id == business_id, Supplier.name.ilike(row["supplier"])).first()
                     if sup:
                         sup_id = sup.id
 
                 prod = Product(
+                    business_id=business_id,
                     name=row["name"],
                     sku=row["sku"],
                     category_id=cat_id,
@@ -70,6 +80,7 @@ def execute_import(
                 if prod.current_stock > 0:
                     db.add(
                         InventoryMovement(
+                            business_id=business_id,
                             product_id=prod.id,
                             movement_type="addition",
                             quantity_change=prod.current_stock,
@@ -103,6 +114,7 @@ def execute_import(
 
                 inv_no = row.get("invoice_number") or f"IMP-{sale_dt.strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}"
                 sale = Sale(
+                    business_id=business_id,
                     invoice_number=inv_no,
                     user_id=user_id,
                     subtotal=total,
@@ -133,6 +145,7 @@ def execute_import(
                     prod.current_stock = s_after
                     db.add(
                         InventoryMovement(
+                            business_id=business_id,
                             product_id=prod.id,
                             movement_type="sale",
                             quantity_change=-qty,
@@ -184,6 +197,7 @@ def execute_import(
             for row in valid_rows:
                 db.add(
                     Supplier(
+                        business_id=business_id,
                         name=row["name"],
                         contact_person=row.get("contact_person"),
                         phone=row.get("phone"),
@@ -197,6 +211,7 @@ def execute_import(
         if file_hash:
             db.add(
                 ImportHistory(
+                    business_id=business_id,
                     filename=filename,
                     file_hash=file_hash,
                     import_type=import_type,

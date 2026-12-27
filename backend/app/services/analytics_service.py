@@ -8,8 +8,8 @@ from app.models.sale import Sale, SaleItem
 from app.schemas.analytics import DashboardSummary, ProductPerformanceItem, RevenuePoint
 
 
-def get_dashboard_summary(db: Session) -> DashboardSummary:
-    products = db.query(Product).filter(Product.is_archived.is_(False)).all()
+def get_dashboard_summary(db: Session, business_id: int) -> DashboardSummary:
+    products = db.query(Product).filter(Product.business_id == business_id, Product.is_archived.is_(False)).all()
     total_products = len(products)
     total_stock_quantity = sum(p.current_stock for p in products)
     total_inventory_valuation = sum(
@@ -18,18 +18,18 @@ def get_dashboard_summary(db: Session) -> DashboardSummary:
     low_stock_count = sum(1 for p in products if 0 < p.current_stock <= p.min_stock_threshold)
     out_of_stock_count = sum(1 for p in products if p.current_stock == 0)
 
-    completed_sales = db.query(Sale).filter(Sale.status == "completed")
+    completed_sales = db.query(Sale).filter(Sale.business_id == business_id, Sale.status == "completed")
     total_sales_count = completed_sales.count()
     total_revenue = (
         db.query(func.coalesce(func.sum(Sale.total_amount), 0))
-        .filter(Sale.status == "completed")
+        .filter(Sale.business_id == business_id, Sale.status == "completed")
         .scalar()
     )
 
     today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     today_revenue = (
         db.query(func.coalesce(func.sum(Sale.total_amount), 0))
-        .filter(Sale.status == "completed", Sale.sale_date >= today_start)
+        .filter(Sale.business_id == business_id, Sale.status == "completed", Sale.sale_date >= today_start)
         .scalar()
     )
 
@@ -45,7 +45,7 @@ def get_dashboard_summary(db: Session) -> DashboardSummary:
     )
 
 
-def get_revenue_series(db: Session, days: int = 30) -> list[RevenuePoint]:
+def get_revenue_series(db: Session, business_id: int, days: int = 30) -> list[RevenuePoint]:
     since = datetime.now(timezone.utc) - timedelta(days=days)
     rows = (
         db.query(
@@ -53,7 +53,7 @@ def get_revenue_series(db: Session, days: int = 30) -> list[RevenuePoint]:
             func.coalesce(func.sum(Sale.total_amount), 0).label("rev"),
             func.count(Sale.id).label("cnt"),
         )
-        .filter(Sale.status == "completed", Sale.sale_date >= since)
+        .filter(Sale.business_id == business_id, Sale.status == "completed", Sale.sale_date >= since)
         .group_by(func.date(Sale.sale_date))
         .order_by(func.date(Sale.sale_date).asc())
         .all()
@@ -68,7 +68,7 @@ def get_revenue_series(db: Session, days: int = 30) -> list[RevenuePoint]:
     ]
 
 
-def get_product_performance(db: Session, limit: int = 10, ascending: bool = False) -> list[ProductPerformanceItem]:
+def get_product_performance(db: Session, business_id: int, limit: int = 10, ascending: bool = False) -> list[ProductPerformanceItem]:
     order_expr = func.coalesce(func.sum(SaleItem.quantity), 0).asc() if ascending else func.coalesce(func.sum(SaleItem.quantity), 0).desc()
     rows = (
         db.query(
@@ -80,7 +80,7 @@ def get_product_performance(db: Session, limit: int = 10, ascending: bool = Fals
             func.coalesce(func.sum(SaleItem.total_price), 0).label("total_revenue"),
         )
         .outerjoin(SaleItem, SaleItem.product_id == Product.id)
-        .filter(Product.is_archived.is_(False))
+        .filter(Product.business_id == business_id, Product.is_archived.is_(False))
         .group_by(Product.id)
         .order_by(order_expr)
         .limit(limit)

@@ -11,6 +11,7 @@ import {
   FileBarChart,
   BrainCircuit,
   Bot,
+  Building2,
   Settings,
   LogOut,
   Moon,
@@ -33,11 +34,12 @@ const navItems = [
   { to: '/reports', label: 'Reports', icon: FileBarChart },
   { to: '/ai-insights', label: 'Edge AI Insights', icon: BrainCircuit },
   { to: '/ai-assistant', label: 'AI Assistant', icon: Bot },
+  { to: '/businesses', label: 'Businesses', icon: Building2 },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
 export default function MainLayout() {
-  const { user, business, logout } = useAuth();
+  const { user, business, businesses, switchBusiness, logout } = useAuth();
   const [dark, setDark] = useState(() => localStorage.getItem('assetx_theme') === 'dark');
   const [online, setOnline] = useState(navigator.onLine);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -60,14 +62,30 @@ export default function MainLayout() {
 
   const SidebarContent = () => (
     <div className="flex flex-col h-full">
-      <div className="p-4 border-b flex items-center gap-3">
-        <div className="h-9 w-9 rounded-lg bg-primary flex items-center justify-center text-primary-foreground font-bold">
-          AX
+      <div className="p-3 border-b space-y-2">
+        <div className="flex items-center gap-3 px-1">
+          <div className="h-9 w-9 rounded-lg bg-primary flex items-center justify-center text-primary-foreground font-bold shrink-0">
+            AX
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold text-sm truncate">{business?.name || 'AssetX'}</p>
+            <p className="text-[11px] text-muted-foreground truncate">{business?.business_type || 'Edge AI Inventory'}</p>
+          </div>
         </div>
-        <div className="min-w-0">
-          <p className="font-semibold text-sm truncate">{business?.name || 'AssetX'}</p>
-          <p className="text-xs text-muted-foreground">Edge AI Inventory</p>
-        </div>
+        {businesses.length > 0 && (
+          <select
+            value={business?.id || ''}
+            onChange={(e) => switchBusiness(Number(e.target.value))}
+            className="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs font-medium"
+            title="Switch Active Business"
+          >
+            {businesses.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name} ({b.business_type})
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       <nav className="flex-1 p-3 space-y-1 overflow-y-auto">

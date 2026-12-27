@@ -9,14 +9,14 @@ from app.models.sale import Sale, SaleItem
 from app.models.supplier import Supplier
 
 
-def _resolve_product(db: Session, identifier: str) -> Product | None:
+def _resolve_product(db: Session, business_id: int, identifier: str) -> Product | None:
     ident = str(identifier).strip()
     if not ident:
         return None
-    prod = db.query(Product).filter(Product.sku.ilike(ident), Product.is_archived.is_(False)).first()
+    prod = db.query(Product).filter(Product.business_id == business_id, Product.sku.ilike(ident), Product.is_archived.is_(False)).first()
     if prod:
         return prod
-    return db.query(Product).filter(Product.name.ilike(ident), Product.is_archived.is_(False)).first()
+    return db.query(Product).filter(Product.business_id == business_id, Product.name.ilike(ident), Product.is_archived.is_(False)).first()
 
 
 def _parse_decimal(val: object, default: Decimal | None = None) -> Decimal | None:
@@ -56,6 +56,7 @@ def _parse_date(val: object) -> datetime | None:
 
 def validate_import_rows(
     db: Session,
+    business_id: int,
     import_type: str,
     rows: list[dict],
     mapping: dict[str, str],
@@ -69,7 +70,13 @@ def validate_import_rows(
     total_revenue = 0.0
 
     existing_file = (
-        db.query(ImportHistory).filter(ImportHistory.file_hash == file_hash).first()
+        db.query(ImportHistory)
+        .filter(
+            ImportHistory.business_id == business_id,
+            ImportHistory.import_type == import_type,
+            ImportHistory.file_hash == file_hash,
+        )
+        .first()
         if file_hash
         else None
     )
@@ -95,7 +102,7 @@ def validate_import_rows(
                 errors.append("Missing product name")
             if not sku:
                 errors.append("Missing SKU")
-            elif sku.lower() in seen_keys or db.query(Product).filter(Product.sku.ilike(sku)).first():
+            elif sku.lower() in seen_keys or db.query(Product).filter(Product.business_id == business_id, Product.sku.ilike(sku)).first():
                 errors.append(f"Duplicate SKU '{sku}'")
             if p_price is None or p_price < 0:
                 errors.append("Invalid purchase price")
@@ -130,14 +137,14 @@ def validate_import_rows(
             if pay_method not in ("cash", "card", "upi", "bank_transfer"):
                 pay_method = "cash"
 
-            prod = _resolve_product(db, prod_ident) if prod_ident else None
+            prod = _resolve_product(db, business_id, prod_ident) if prod_ident else None
             if dt is None:
                 errors.append("Invalid or missing date")
             if not prod:
                 errors.append(f"Unknown product '{prod_ident}'")
             if qty is None or qty <= 0:
                 errors.append("Quantity must be > 0")
-            if inv_no and db.query(Sale).filter(Sale.invoice_number == inv_no).first():
+            if inv_no and db.query(Sale).filter(Sale.business_id == business_id, Sale.invoice_number == inv_no).first():
                 errors.append(f"Duplicate invoice '{inv_no}'")
 
             if errors:
@@ -148,6 +155,7 @@ def validate_import_rows(
                     db.query(SaleItem)
                     .join(Sale, Sale.id == SaleItem.sale_id)
                     .filter(
+                        Sale.business_id == business_id,
                         func.date(Sale.sale_date) == dt.date().isoformat(),
                         SaleItem.product_id == prod.id,
                         SaleItem.quantity == qty,
@@ -178,7 +186,7 @@ def validate_import_rows(
             qty = _parse_int(get_val("quantity"))
             notes = str(get_val("notes")).strip()
 
-            prod = _resolve_product(db, prod_ident) if prod_ident else None
+            prod = _resolve_product(db, business_id, prod_ident) if prod_ident else None
             if not prod:
                 errors.append(f"Unknown product '{prod_ident}'")
             if m_type not in ("addition", "reduction", "adjustment", "damaged"):
@@ -203,7 +211,7 @@ def validate_import_rows(
             lead = _parse_int(get_val("lead_time_days"), default=3)
             if not name:
                 errors.append("Missing supplier name")
-            elif name.lower() in seen_keys or db.query(Supplier).filter(Supplier.name.ilike(name)).first():
+            elif name.lower() in seen_keys or db.query(Supplier).filter(Supplier.business_id == business_id, Supplier.name.ilike(name)).first():
                 errors.append(f"Duplicate supplier '{name}'")
 
             if errors:

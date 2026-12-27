@@ -2,11 +2,11 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from app.core.dependencies import get_current_user
+from app.core.business_context import get_active_business
 from app.database.connection import get_db
+from app.models.business import Business
 from app.models.product import Product
 from app.models.sale import Sale
-from app.models.user import User
 from app.schemas.analytics import DashboardSummary, ProductPerformanceItem, RevenuePoint
 from app.services import analytics_service
 from app.utils.csv_export import generate_csv_bytes
@@ -16,51 +16,56 @@ router = APIRouter(prefix="/analytics", tags=["Analytics & Reports"])
 
 
 @router.get("/dashboard", response_model=DashboardSummary)
-def get_dashboard(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    return analytics_service.get_dashboard_summary(db)
+def get_dashboard(db: Session = Depends(get_db), biz: Business = Depends(get_active_business)):
+    return analytics_service.get_dashboard_summary(db, biz.id)
 
 
 @router.get("/revenue", response_model=list[RevenuePoint])
 def get_revenue_series(
     days: int = 30,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    biz: Business = Depends(get_active_business),
 ):
-    return analytics_service.get_revenue_series(db, days=days)
+    return analytics_service.get_revenue_series(db, biz.id, days=days)
 
 
 @router.get("/top-products", response_model=list[ProductPerformanceItem])
 def get_top_products(
     limit: int = 10,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    biz: Business = Depends(get_active_business),
 ):
-    return analytics_service.get_product_performance(db, limit=limit, ascending=False)
+    return analytics_service.get_product_performance(db, biz.id, limit=limit, ascending=False)
 
 
 @router.get("/slow-products", response_model=list[ProductPerformanceItem])
 def get_slow_products(
     limit: int = 10,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    biz: Business = Depends(get_active_business),
 ):
-    return analytics_service.get_product_performance(db, limit=limit, ascending=True)
+    return analytics_service.get_product_performance(db, biz.id, limit=limit, ascending=True)
 
 
 @router.get("/export/inventory")
 def export_inventory(
     format: str = "csv",
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    biz: Business = Depends(get_active_business),
 ):
-    products = db.query(Product).filter(Product.is_archived.is_(False)).order_by(Product.name.asc()).all()
+    products = (
+        db.query(Product)
+        .filter(Product.business_id == biz.id, Product.is_archived.is_(False))
+        .order_by(Product.name.asc())
+        .all()
+    )
     headers = ["ID", "Name", "SKU", "Stock", "Min Threshold", "Purchase Price", "Selling Price"]
     rows = [
         [p.id, p.name, p.sku, p.current_stock, p.min_stock_threshold, str(p.purchase_price), str(p.selling_price)]
         for p in products
     ]
     if format == "pdf":
-        content = generate_pdf_bytes("AssetX Inventory Report", headers, rows)
+        content = generate_pdf_bytes(f"{biz.name} — Inventory Report", headers, rows)
         return Response(
             content=content,
             media_type="application/pdf",
@@ -78,9 +83,9 @@ def export_inventory(
 def export_sales(
     format: str = "csv",
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    biz: Business = Depends(get_active_business),
 ):
-    sales = db.query(Sale).order_by(Sale.sale_date.desc()).limit(500).all()
+    sales = db.query(Sale).filter(Sale.business_id == biz.id).order_by(Sale.sale_date.desc()).limit(500).all()
     headers = ["Invoice", "Date", "Subtotal", "Discount", "Tax", "Total", "Payment", "Status"]
     rows = [
         [
@@ -96,7 +101,7 @@ def export_sales(
         for s in sales
     ]
     if format == "pdf":
-        content = generate_pdf_bytes("AssetX Sales Report", headers, rows)
+        content = generate_pdf_bytes(f"{biz.name} — Sales Report", headers, rows)
         return Response(
             content=content,
             media_type="application/pdf",

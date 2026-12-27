@@ -12,6 +12,7 @@ import Suppliers from '@/pages/Suppliers';
 import Reports from '@/pages/Reports';
 import AIInsights from '@/pages/AIInsights';
 import AIAssistant from '@/pages/AIAssistant';
+import Businesses from '@/pages/Businesses';
 import Settings from '@/pages/Settings';
 
 function AppRoutes() {
@@ -46,6 +47,7 @@ function AppRoutes() {
         <Route path="/reports" element={<Reports />} />
         <Route path="/ai-insights" element={<AIInsights />} />
         <Route path="/ai-assistant" element={<AIAssistant />} />
+        <Route path="/businesses" element={<Businesses />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
