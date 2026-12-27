@@ -9,6 +9,7 @@ from sqlalchemy.pool import StaticPool
 from app.database.base import Base
 from app.database.connection import get_db
 from app.main import app
+from app.models.business import Business
 from app.models.product import Product
 from app.models.sale import Sale, SaleItem
 
@@ -32,7 +33,12 @@ def ml_client():
 
     # Seed 30 days of sales history directly in test DB
     db = TestingSessionLocal()
+    biz = Business(name="ML Store")
+    db.add(biz)
+    db.flush()
+    biz_id = biz.id
     prod = Product(
+        business_id=biz.id,
         name="Milk 1L",
         sku="MLK-1L",
         purchase_price=Decimal("1.00"),
@@ -87,7 +93,13 @@ def ml_client():
             "/api/v1/auth/login-json",
             json={"username": "admin", "password": "password123"},
         ).json()["access_token"]
-        c.headers.update({"Authorization": f"Bearer {token}"})
+        c.headers.update({"Authorization": f"Bearer {token}", "X-Business-Id": str(biz_id)})
+        # Grant admin membership to biz_id
+        from app.models.business_membership import BusinessMembership
+        db2 = TestingSessionLocal()
+        db2.add(BusinessMembership(user_id=1, business_id=biz_id, role="owner", is_default=True))
+        db2.commit()
+        db2.close()
         yield c
     app.dependency_overrides.clear()
 

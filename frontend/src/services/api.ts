@@ -13,6 +13,10 @@ api.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
+  const activeBizId = localStorage.getItem('assetx_active_business_id');
+  if (activeBizId) {
+    config.headers['X-Business-Id'] = activeBizId;
+  }
   return config;
 });
 

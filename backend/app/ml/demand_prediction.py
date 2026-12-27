@@ -11,25 +11,29 @@ from app.models.ml_metadata import ModelMetadata
 from app.models.product import Product
 
 
-def predict_product_demand(db: Session, horizon_days: int = 7) -> dict:
-    """Predict future demand per product using the active locally stored Joblib model."""
+def predict_product_demand(db: Session, business_id: int, horizon_days: int = 7) -> dict:
+    """Predict future demand per product using the business's active Joblib model."""
     meta = (
         db.query(ModelMetadata)
-        .filter(ModelMetadata.model_name == "demand_forecaster", ModelMetadata.is_active.is_(True))
+        .filter(
+            ModelMetadata.business_id == business_id,
+            ModelMetadata.model_name == "demand_forecaster",
+            ModelMetadata.is_active.is_(True),
+        )
         .order_by(ModelMetadata.trained_at.desc())
         .first()
     )
     if not meta or not Path(meta.file_path).exists():
         return {
             "model_available": False,
-            "message": "No trained Edge AI model found. Train the model first once sufficient sales history exists.",
+            "message": "No trained Edge AI model found for this business. Train the model first once sufficient sales history exists.",
             "predictions": [],
         }
 
     model = joblib.load(meta.file_path)
-    daily_df = extract_daily_sales_dataframe(db)
+    daily_df = extract_daily_sales_dataframe(db, business_id)
     feat_df = build_features(daily_df)
-    products = db.query(Product).filter(Product.is_archived.is_(False)).all()
+    products = db.query(Product).filter(Product.business_id == business_id, Product.is_archived.is_(False)).all()
 
     today = pd.Timestamp(datetime.now(timezone.utc).date())
     predictions = []

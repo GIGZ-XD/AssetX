@@ -9,6 +9,7 @@ class ImportHistory(Base):
     __tablename__ = "import_history"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    business_id: Mapped[int] = mapped_column(Integer, ForeignKey("businesses.id", ondelete="CASCADE"), index=True, nullable=False, default=1)
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     file_hash: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     import_type: Mapped[str] = mapped_column(String(64), nullable=False)

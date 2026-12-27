@@ -338,7 +338,7 @@ export default function AIAssistant() {
                 Deterministic Excel / CSV Import
               </h2>
               <p className="text-xs text-muted-foreground">
-                Supports .xlsx and .csv for products, historical_sales, inventory_adjustments, and suppliers.
+                Supports .xlsx and .csv for products, historical_sales, historical_purchases, inventory_adjustments, and suppliers.
               </p>
             </div>
             <button
@@ -403,7 +403,7 @@ export default function AIAssistant() {
 
               {importPreview.valid_rows?.length > 0 && renderDataView(importPreview.valid_rows.slice(0, 20))}
 
-              {importPreview.import_type === 'historical_sales' && (
+              {(importPreview.import_type === 'historical_sales' || importPreview.import_type === 'historical_purchases') && (
                 <label className="flex items-center gap-2 text-sm p-3 rounded border bg-muted/40">
                   <input
                     type="checkbox"
@@ -411,7 +411,9 @@ export default function AIAssistant() {
                     onChange={(e) => setAffectStock(e.target.checked)}
                   />
                   <span>
-                    Deduct stock for imported sales (leave unchecked if historical sales are already reflected in current stock)
+                    {importPreview.import_type === 'historical_sales'
+                      ? 'Deduct stock for imported sales (leave unchecked if historical sales are already reflected in current stock)'
+                      : 'Add stock for imported purchases (leave unchecked for historical expense records already reflected in current stock)'}
                   </span>
                 </label>
               )}

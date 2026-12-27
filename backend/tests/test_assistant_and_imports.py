@@ -183,3 +183,34 @@ def test_forecast_and_recommendation_intents(ai_client):
         res = ai_client.post("/api/v1/assistant/chat", json={"message": "Predict demand for all products for the next 7 days."})
         assert res.status_code == 200
         assert res.json()["type"] == "result"
+
+
+def test_historical_purchases_import_affect_stock_modes(ai_client):
+    sup = ai_client.post("/api/v1/suppliers", json={"name": "TechSupply"}).json()
+    prod_before = ai_client.get("/api/v1/products").json()[0]
+    stock_before = prod_before["current_stock"]
+
+    po_csv = f"date,supplier,product,quantity,unit_cost,invoice_number\n2026-12-10,{sup['name']},{prod_before['sku']},10,40,PO-IMP-1\n"
+    prev = ai_client.post("/api/v1/imports/preview", files={"file": ("purchases.csv", po_csv.encode(), "text/csv")}).json()
+    assert prev["import_type"] == "historical_purchases"
+    assert prev["valid_count"] == 1
+
+    # 1. affect_stock=False preserves stock
+    ex1 = ai_client.post(
+        "/api/v1/imports/execute",
+        json={"import_type": "historical_purchases", "valid_rows": prev["valid_rows"], "affect_stock": False, "filename": "purchases.csv", "file_hash": prev["file_hash"]},
+    )
+    assert ex1.status_code == 200
+    prod_after_false = ai_client.get(f"/api/v1/products/{prod_before['id']}").json()
+    assert prod_after_false["current_stock"] == stock_before
+
+    # 2. Verify purchase spending appears in dashboard analytics
+    pvs = ai_client.get("/api/v1/analytics/purchases-vs-sales?start_date=2026-12-01T00:00:00Z&end_date=2026-12-31T23:59:59Z").json()
+    assert any(float(p["purchase_spending"]) == 400.0 for p in pvs)
+
+    # 3. Duplicate file blocked (409)
+    dup = ai_client.post(
+        "/api/v1/imports/execute",
+        json={"import_type": "historical_purchases", "valid_rows": prev["valid_rows"], "affect_stock": False, "filename": "purchases.csv", "file_hash": prev["file_hash"]},
+    )
+    assert dup.status_code == 409

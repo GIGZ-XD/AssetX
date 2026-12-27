@@ -17,8 +17,8 @@ def _generate_ref_number() -> str:
     return f"PO-{date_part}-{short_id}"
 
 
-def create_purchase(db: Session, payload: PurchaseCreate, user_id: int | None = None) -> Purchase:
-    supplier = db.query(Supplier).filter(Supplier.id == payload.supplier_id).first()
+def create_purchase(db: Session, business_id: int, payload: PurchaseCreate, user_id: int | None = None) -> Purchase:
+    supplier = db.query(Supplier).filter(Supplier.id == payload.supplier_id, Supplier.business_id == business_id).first()
     if not supplier:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Supplier not found")
 
@@ -26,7 +26,7 @@ def create_purchase(db: Session, payload: PurchaseCreate, user_id: int | None = 
     items_to_create: list[tuple[Product, int, Decimal, Decimal]] = []
 
     for item in payload.items:
-        product = db.query(Product).filter(Product.id == item.product_id).first()
+        product = db.query(Product).filter(Product.id == item.product_id, Product.business_id == business_id).first()
         if not product:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -37,6 +37,7 @@ def create_purchase(db: Session, payload: PurchaseCreate, user_id: int | None = 
         items_to_create.append((product, item.quantity, item.unit_cost, line_total))
 
     purchase = Purchase(
+        business_id=business_id,
         reference_number=_generate_ref_number(),
         supplier_id=supplier.id,
         user_id=user_id,
@@ -63,6 +64,7 @@ def create_purchase(db: Session, payload: PurchaseCreate, user_id: int | None = 
             product.current_stock = stock_after
 
             movement = InventoryMovement(
+                business_id=business_id,
                 product_id=product.id,
                 movement_type="purchase",
                 quantity_change=qty,
@@ -80,15 +82,15 @@ def create_purchase(db: Session, payload: PurchaseCreate, user_id: int | None = 
     return purchase
 
 
-def list_purchases(db: Session, supplier_id: int | None = None, limit: int = 100) -> list[Purchase]:
-    query = db.query(Purchase).options(joinedload(Purchase.items))
+def list_purchases(db: Session, business_id: int, supplier_id: int | None = None, limit: int = 100) -> list[Purchase]:
+    query = db.query(Purchase).options(joinedload(Purchase.items)).filter(Purchase.business_id == business_id)
     if supplier_id is not None:
         query = query.filter(Purchase.supplier_id == supplier_id)
     return query.order_by(Purchase.purchase_date.desc(), Purchase.id.desc()).limit(limit).all()
 
 
-def receive_purchase(db: Session, purchase_id: int, user_id: int | None = None) -> Purchase:
-    purchase = db.query(Purchase).options(joinedload(Purchase.items)).filter(Purchase.id == purchase_id).first()
+def receive_purchase(db: Session, business_id: int, purchase_id: int, user_id: int | None = None) -> Purchase:
+    purchase = db.query(Purchase).options(joinedload(Purchase.items)).filter(Purchase.id == purchase_id, Purchase.business_id == business_id).first()
     if not purchase:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Purchase not found")
     if purchase.status != "pending":
@@ -101,6 +103,7 @@ def receive_purchase(db: Session, purchase_id: int, user_id: int | None = None) 
             stock_after = stock_before + item.quantity
             product.current_stock = stock_after
             movement = InventoryMovement(
+                business_id=business_id,
                 product_id=product.id,
                 movement_type="purchase",
                 quantity_change=item.quantity,

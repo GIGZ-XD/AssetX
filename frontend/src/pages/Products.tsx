@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, Archive } from 'lucide-react';
+import { Plus, Search, Archive, Pencil, X } from 'lucide-react';
 import { api } from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
 import type { Category, Product, Supplier } from '@/types';
@@ -23,6 +23,45 @@ export default function Products() {
   const [newCategory, setNewCategory] = useState('');
   const [categoryMsg, setCategoryMsg] = useState('');
   const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+
+  // Edit modal state
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editSku, setEditSku] = useState('');
+  const [editCategoryId, setEditCategoryId] = useState('');
+  const [editSupplierId, setEditSupplierId] = useState('');
+  const [editBarcode, setEditBarcode] = useState('');
+  const [editUnit, setEditUnit] = useState('pcs');
+  const [editPurchasePrice, setEditPurchasePrice] = useState('');
+  const [editSellingPrice, setEditSellingPrice] = useState('');
+  const [editMinThreshold, setEditMinThreshold] = useState('5');
+  const [editArchived, setEditArchived] = useState(false);
+  const [editError, setEditError] = useState('');
+
+  const openEditModal = (p: Product) => {
+    setEditingProduct(p);
+    setEditName(p.name);
+    setEditSku(p.sku);
+    setEditCategoryId(p.category_id ? String(p.category_id) : '');
+    setEditSupplierId(p.supplier_id ? String(p.supplier_id) : '');
+    setEditBarcode(p.barcode || '');
+    setEditUnit(p.unit || 'pcs');
+    setEditPurchasePrice(String(p.purchase_price));
+    setEditSellingPrice(String(p.selling_price));
+    setEditMinThreshold(String(p.min_stock_threshold));
+    setEditArchived(p.is_archived);
+    setEditError('');
+  };
+
+  useEffect(() => {
+    if (!editingProduct) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setEditingProduct(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editingProduct]);
 
   const { data: products = [], isLoading } = useQuery<Product[]>({
     queryKey: ['products', search],
@@ -88,6 +127,37 @@ export default function Products() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['products'] }),
   });
 
+  const updateProduct = useMutation({
+    mutationFn: async () => {
+      if (!editingProduct) return;
+      return api.put(`/products/${editingProduct.id}`, {
+        name: editName.trim(),
+        sku: editSku.trim(),
+        category_id: editCategoryId ? Number(editCategoryId) : null,
+        supplier_id: editSupplierId ? Number(editSupplierId) : null,
+        barcode: editBarcode.trim() || null,
+        unit: editUnit.trim() || 'pcs',
+        purchase_price: Number(editPurchasePrice),
+        selling_price: Number(editSellingPrice),
+        min_stock_threshold: Number(editMinThreshold),
+        is_archived: editArchived,
+      });
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['products'] });
+      qc.invalidateQueries({ queryKey: ['dashboard-summary'] });
+      qc.invalidateQueries({ queryKey: ['categories'] });
+      setSuccessMsg(`Updated "${editName.trim()}" successfully.`);
+      setTimeout(() => setSuccessMsg(''), 3000);
+      setEditingProduct(null);
+      setEditError('');
+    },
+    onError: (err: any) => {
+      const detail = err.response?.data?.detail;
+      setEditError(typeof detail === 'string' ? detail : 'Failed to update product');
+    },
+  });
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     createProduct.mutate();
@@ -108,6 +178,12 @@ export default function Products() {
           Add Product
         </button>
       </div>
+
+      {successMsg && (
+        <div className="rounded-md bg-emerald-500/10 border border-emerald-500/30 p-3 text-sm text-emerald-600">
+          {successMsg}
+        </div>
+      )}
 
       {showForm && (
         <form onSubmit={handleSubmit} className="rounded-lg border bg-card p-4 space-y-4">
@@ -301,7 +377,14 @@ export default function Products() {
                         {p.current_stock === 0 ? 'Out of Stock' : isLow ? 'Low Stock' : 'In Stock'}
                       </span>
                     </td>
-                    <td className="p-3 text-right">
+                    <td className="p-3 text-right space-x-1">
+                      <button
+                        onClick={() => openEditModal(p)}
+                        title="Edit product"
+                        className="p-1.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
                       <button
                         onClick={() => archiveProduct.mutate(p.id)}
                         title="Archive product"
@@ -317,6 +400,106 @@ export default function Products() {
           </tbody>
         </table>
       </div>
+
+      {editingProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+          <div className="w-full max-w-lg rounded-lg border bg-card p-5 shadow-lg space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-semibold">Edit Product</h2>
+              <button
+                type="button"
+                onClick={() => setEditingProduct(null)}
+                className="p-1 rounded hover:bg-accent"
+                aria-label="Close modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {editError && (
+              <div className="rounded bg-destructive/10 border border-destructive/30 p-2.5 text-xs text-destructive">
+                {editError}
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                updateProduct.mutate();
+              }}
+              className="space-y-3"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium mb-1">Product Name</label>
+                  <input required value={editName} onChange={(e) => setEditName(e.target.value)} className="w-full rounded-md border bg-background px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">SKU</label>
+                  <input required value={editSku} onChange={(e) => setEditSku(e.target.value)} className="w-full rounded-md border bg-background px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">Category</label>
+                  <select value={editCategoryId} onChange={(e) => setEditCategoryId(e.target.value)} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+                    <option value="">Unassigned</option>
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">Supplier</label>
+                  <select value={editSupplierId} onChange={(e) => setEditSupplierId(e.target.value)} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+                    <option value="">Unassigned</option>
+                    {suppliers.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">Barcode</label>
+                  <input value={editBarcode} onChange={(e) => setEditBarcode(e.target.value)} className="w-full rounded-md border bg-background px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">Unit</label>
+                  <input required value={editUnit} onChange={(e) => setEditUnit(e.target.value)} className="w-full rounded-md border bg-background px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">Cost Price</label>
+                  <input required type="number" step="0.01" min="0" value={editPurchasePrice} onChange={(e) => setEditPurchasePrice(e.target.value)} className="w-full rounded-md border bg-background px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">Selling Price</label>
+                  <input required type="number" step="0.01" min="0" value={editSellingPrice} onChange={(e) => setEditSellingPrice(e.target.value)} className="w-full rounded-md border bg-background px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">Min Stock Threshold</label>
+                  <input required type="number" min="0" value={editMinThreshold} onChange={(e) => setEditMinThreshold(e.target.value)} className="w-full rounded-md border bg-background px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">Current Stock (Read-only)</label>
+                  <input disabled value={`${editingProduct.current_stock} ${editingProduct.unit}`} className="w-full rounded-md border bg-muted px-3 py-2 text-sm text-muted-foreground" />
+                  <p className="text-[11px] text-muted-foreground mt-0.5">Use the Inventory page to adjust stock.</p>
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs pt-1">
+                <input type="checkbox" checked={editArchived} onChange={(e) => setEditArchived(e.target.checked)} />
+                <span>Archive this product</span>
+              </label>
+
+              <div className="flex justify-end gap-2 pt-2 border-t">
+                <button type="button" onClick={() => setEditingProduct(null)} className="rounded-md border px-4 py-2 text-sm">
+                  Cancel
+                </button>
+                <button type="submit" disabled={updateProduct.isPending} className="rounded-md bg-primary text-primary-foreground px-4 py-2 text-sm font-medium disabled:opacity-50">
+                  {updateProduct.isPending ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

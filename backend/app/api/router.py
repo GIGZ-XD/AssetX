@@ -2,11 +2,12 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.api.v1 import ai, analytics, assistant, auth, imports, inventory, products, purchases, sales, suppliers
+from app.api.v1 import ai, analytics, assistant, auth, businesses, imports, inventory, products, purchases, sales, suppliers
 from app.database.connection import get_db
 
 api_router = APIRouter()
 api_router.include_router(auth.router)
+api_router.include_router(businesses.router)
 api_router.include_router(suppliers.router)
 api_router.include_router(products.router)
 api_router.include_router(inventory.router)

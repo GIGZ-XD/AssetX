@@ -3,12 +3,14 @@ from fastapi import APIRouter, Depends, File, Form, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.core.business_context import get_active_business
 from app.core.dependencies import get_current_user
 from app.database.connection import get_db
 from app.imports.column_mapper import detect_import_type, suggest_column_mapping
 from app.imports.import_service import execute_import
 from app.imports.import_validator import validate_import_rows
 from app.imports.spreadsheet_parser import parse_spreadsheet
+from app.models.business import Business
 from app.models.import_history import ImportHistory
 from app.models.user import User
 
@@ -31,14 +33,16 @@ async def preview_import(
     column_mapping: str | None = Form(default=None),
     sheet_name: str | None = Form(default=None),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    biz: Business = Depends(get_active_business),
 ):
     parsed = await parse_spreadsheet(file, sheet_name=sheet_name)
     detected_type = import_type or detect_import_type(parsed["headers"])
     mapping = json.loads(column_mapping) if column_mapping else suggest_column_mapping(parsed["headers"], detected_type)
-    validation = validate_import_rows(db, detected_type, parsed["rows"], mapping, file_hash=parsed["file_hash"])
+    validation = validate_import_rows(db, biz.id, detected_type, parsed["rows"], mapping, file_hash=parsed["file_hash"])
 
     return {
+        "business_id": biz.id,
+        "business_name": biz.name,
         "filename": parsed["filename"],
         "file_hash": parsed["file_hash"],
         "sheet_names": parsed["sheet_names"],
@@ -55,9 +59,11 @@ def execute_import_endpoint(
     payload: ImportExecuteRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    biz: Business = Depends(get_active_business),
 ):
     return execute_import(
         db,
+        business_id=biz.id,
         import_type=payload.import_type,
         valid_rows=payload.valid_rows,
         affect_stock=payload.affect_stock,
@@ -69,11 +75,18 @@ def execute_import_endpoint(
 
 
 @router.get("/history")
-def list_import_history(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    rows = db.query(ImportHistory).order_by(ImportHistory.created_at.desc()).limit(50).all()
+def list_import_history(db: Session = Depends(get_db), biz: Business = Depends(get_active_business)):
+    rows = (
+        db.query(ImportHistory)
+        .filter(ImportHistory.business_id == biz.id)
+        .order_by(ImportHistory.created_at.desc())
+        .limit(50)
+        .all()
+    )
     return [
         {
             "id": r.id,
+            "business_id": r.business_id,
             "filename": r.filename,
             "file_hash": r.file_hash,
             "import_type": r.import_type,

@@ -16,9 +16,9 @@ from app.models.ml_metadata import ModelMetadata
 MIN_TRAINING_ROWS = 14
 
 
-def train_and_select_best_model(db: Session) -> dict:
-    """Train 4 local Scikit-learn models on chronological split and save the best one."""
-    daily_df = extract_daily_sales_dataframe(db)
+def train_and_select_best_model(db: Session, business_id: int) -> dict:
+    """Train 4 local Scikit-learn models on chronological split for a specific business."""
+    daily_df = extract_daily_sales_dataframe(db, business_id)
     feat_df = build_features(daily_df)
 
     if feat_df.empty or len(feat_df) < MIN_TRAINING_ROWS:
@@ -64,13 +64,19 @@ def train_and_select_best_model(db: Session) -> dict:
     best_model.fit(feat_df[FEATURE_COLUMNS], feat_df["quantity"])
 
     version = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
-    model_path = Path(settings.MODELS_DIR) / f"demand_model_{version}.joblib"
+    biz_dir = Path(settings.MODELS_DIR) / f"business_{business_id}"
+    biz_dir.mkdir(parents=True, exist_ok=True)
+    model_path = biz_dir / f"demand_model_{version}.joblib"
     joblib.dump(best_model, model_path)
 
-    # Deactivate previous models
-    db.query(ModelMetadata).filter(ModelMetadata.model_name == "demand_forecaster").update({"is_active": False})
+    # Deactivate previous models for this business only
+    db.query(ModelMetadata).filter(
+        ModelMetadata.business_id == business_id,
+        ModelMetadata.model_name == "demand_forecaster",
+    ).update({"is_active": False})
 
     meta = ModelMetadata(
+        business_id=business_id,
         model_name="demand_forecaster",
         algorithm=best_name,
         version=version,

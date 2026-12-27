@@ -7,12 +7,12 @@ from app.models.purchase import Purchase, PurchaseItem
 from app.models.supplier import Supplier
 
 
-def generate_restock_recommendations(db: Session) -> list[dict]:
-    """Generate explainable inventory restocking recommendations."""
-    forecast = predict_product_demand(db, horizon_days=7)
+def generate_restock_recommendations(db: Session, business_id: int) -> list[dict]:
+    """Generate explainable inventory restocking recommendations for a specific business."""
+    forecast = predict_product_demand(db, business_id, horizon_days=7)
     pred_map = {p["product_id"]: p for p in forecast.get("predictions", [])}
 
-    products = db.query(Product).filter(Product.is_archived.is_(False)).all()
+    products = db.query(Product).filter(Product.business_id == business_id, Product.is_archived.is_(False)).all()
     recommendations = []
 
     for product in products:

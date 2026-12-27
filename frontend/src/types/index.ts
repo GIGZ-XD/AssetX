@@ -10,12 +10,19 @@ export interface User {
 export interface Business {
   id: number;
   name: string;
+  business_type: string;
   address?: string;
+  city?: string;
+  description?: string;
   phone?: string;
   email?: string;
   tax_id?: string;
   currency_symbol: string;
+  timezone: string;
   default_tax_rate: number;
+  operating_hours?: string;
+  restocking_preferences?: string;
+  ai_instructions?: string;
 }
 
 export interface Category {
@@ -111,12 +118,33 @@ export interface DashboardSummary {
   total_sales_count: number;
   total_revenue: number;
   today_revenue: number;
+  gross_profit: number;
+  average_order_value: number;
 }
 
 export interface RevenuePoint {
   date: string;
   revenue: number;
+  gross_profit: number;
   sales_count: number;
+}
+
+export interface CategorySalesItem {
+  category: string;
+  revenue: number;
+  units_sold: number;
+}
+
+export interface StockMovementPoint {
+  date: string;
+  additions: number;
+  reductions: number;
+}
+
+export interface PurchaseVsSalesPoint {
+  date: string;
+  sales_revenue: number;
+  purchase_spending: number;
 }
 
 export interface ProductPerformanceItem {
