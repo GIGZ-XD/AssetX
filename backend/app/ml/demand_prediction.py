@@ -41,22 +41,24 @@ def predict_product_demand(db: Session, business_id: int, horizon_days: int = 7)
     for product in products:
         p_hist = feat_df[feat_df["product_id"] == product.id].sort_values("date")
         if p_hist.empty:
-            lag_1 = 0.0
-            lag_7 = 0.0
-            rolling_7 = 0.0
+            history_vals = [0.0] * 7
         else:
-            lag_1 = float(p_hist["quantity"].iloc[-1])
-            lag_7 = float(p_hist["quantity"].iloc[-7]) if len(p_hist) >= 7 else lag_1
-            rolling_7 = float(p_hist["quantity"].tail(7).mean())
+            history_vals = [float(v) for v in p_hist["quantity"].tail(7).tolist()]
+            while len(history_vals) < 7:
+                history_vals.insert(0, 0.0)
 
+        sim_horizon = max(horizon_days, 30)
         daily_preds = []
-        for d in range(1, horizon_days + 1):
+        for d in range(1, sim_horizon + 1):
             target_date = today + timedelta(days=d)
+            lag_1 = history_vals[-1]
+            lag_7 = history_vals[-7]
+            rolling_7 = sum(history_vals[-7:]) / 7.0
             X_pred = pd.DataFrame(
                 [
                     {
                         "product_id": product.id,
-                        "day_of_week": target_date.dayofweek,
+                        "day_of_week": target_date.day_of_week,
                         "month": target_date.month,
                         "lag_1": lag_1,
                         "lag_7": lag_7,
@@ -66,11 +68,16 @@ def predict_product_demand(db: Session, business_id: int, horizon_days: int = 7)
             )[FEATURE_COLUMNS]
             pred_val = float(np.clip(model.predict(X_pred)[0], 0, None))
             daily_preds.append(pred_val)
-            lag_1 = pred_val
+            history_vals.append(pred_val)
 
         next_1d = round(daily_preds[0], 2) if daily_preds else 0.0
         next_7d = round(sum(daily_preds[:7]), 2)
-        next_30d = round(sum(daily_preds) * (30.0 / horizon_days), 2) if horizon_days < 30 else round(sum(daily_preds[:30]), 2)
+        next_14d = round(sum(daily_preds[:14]), 2)
+        next_30d = round(sum(daily_preds[:30]), 2)
+
+        unit_price = float(product.selling_price)
+        unit_cost = float(product.purchase_price)
+        unit_margin = unit_price - unit_cost
 
         predictions.append(
             {
@@ -80,14 +87,27 @@ def predict_product_demand(db: Session, business_id: int, horizon_days: int = 7)
                 "current_stock": product.current_stock,
                 "predicted_next_day": next_1d,
                 "predicted_next_7_days": next_7d,
+                "predicted_next_14_days": next_14d,
                 "predicted_next_30_days": next_30d,
+                "projected_revenue_7d": round(next_7d * unit_price, 2),
+                "projected_revenue_30d": round(next_30d * unit_price, 2),
+                "projected_profit_7d": round(next_7d * unit_margin, 2),
+                "projected_profit_30d": round(next_30d * unit_margin, 2),
             }
         )
+
+    totals = {
+        "projected_revenue_7d": round(sum(p["projected_revenue_7d"] for p in predictions), 2),
+        "projected_revenue_30d": round(sum(p["projected_revenue_30d"] for p in predictions), 2),
+        "projected_profit_7d": round(sum(p["projected_profit_7d"] for p in predictions), 2),
+        "projected_profit_30d": round(sum(p["projected_profit_30d"] for p in predictions), 2),
+    }
 
     return {
         "model_available": True,
         "algorithm": meta.algorithm,
         "model_version": meta.version,
         "trained_at": meta.trained_at.isoformat(),
+        "totals": totals,
         "predictions": predictions,
     }

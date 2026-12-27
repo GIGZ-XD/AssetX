@@ -2,22 +2,17 @@ import React, { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bot, Send, Upload, CheckCircle2, XCircle, FileSpreadsheet, AlertTriangle } from 'lucide-react';
 import { api } from '@/services/api';
+import { useAuth } from '@/context/AuthContext';
+import type { Category, Product } from '@/types';
 
 interface ChatMessage {
   role: 'user' | 'assistant';
   text: string;
   actionId?: string;
   preview?: any;
+  options?: string[];
   data?: any;
 }
-
-const SUGGESTIONS = [
-  'Show today\'s revenue',
-  'Which products are running low?',
-  'Add 20 units of Rice to stock',
-  'Sold 2 Milk and 1 Biscuits today',
-  'Predict demand for the next 7 days',
-];
 
 function formatKey(key: string) {
   return key.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
@@ -80,9 +75,31 @@ function renderDataView(data: any) {
 }
 
 export default function AIAssistant() {
+  const { business } = useAuth();
+  const bizId = business?.id ?? 0;
   const qc = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [tab, setTab] = useState<'chat' | 'import'>('chat');
+
+  const { data: products = [] } = useQuery<Product[]>({
+    queryKey: ['products', bizId],
+    queryFn: async () => (await api.get('/products')).data,
+  });
+
+  const { data: categories = [] } = useQuery<Category[]>({
+    queryKey: ['categories', bizId],
+    queryFn: async () => (await api.get('/products/categories')).data,
+  });
+
+  const [previewEdits, setPreviewEdits] = useState<Record<string, Record<string, any>>>({});
+
+  const suggestions = [
+    "Show today's revenue",
+    'Which products are running low?',
+    ...(products[0] ? [`Check stock of ${products[0].name}`] : []),
+    ...(products[1] ? [`Order 10 ${products[1].name}`] : []),
+    'Predict demand for the next 7 days',
+  ];
 
   // Chat state
   const [messages, setMessages] = useState<ChatMessage[]>([
@@ -112,6 +129,7 @@ export default function AIAssistant() {
           text: res.reply || 'Done.',
           actionId: res.action_id,
           preview: res.preview,
+          options: res.options,
           data: res.data,
         },
       ]);
@@ -125,7 +143,13 @@ export default function AIAssistant() {
   });
 
   const confirmMutation = useMutation({
-    mutationFn: async (actionId: string) => (await api.post('/assistant/confirm', { action_id: actionId })).data,
+    mutationFn: async (actionId: string) =>
+      (
+        await api.post('/assistant/confirm', {
+          action_id: actionId,
+          override_params: previewEdits[actionId] || undefined,
+        })
+      ).data,
     onSuccess: (res, actionId) => {
       setMessages((prev) =>
         prev.map((m) => (m.actionId === actionId ? { ...m, actionId: undefined } : m)).concat({
@@ -250,7 +274,7 @@ export default function AIAssistant() {
       {tab === 'chat' ? (
         <div className="flex-1 flex flex-col rounded-lg border bg-card overflow-hidden min-h-[500px]">
           <div className="p-3 border-b bg-muted/30 flex flex-wrap gap-1.5">
-            {SUGGESTIONS.map((s) => (
+            {suggestions.map((s) => (
               <button
                 key={s}
                 onClick={() => setInput(s)}
@@ -271,10 +295,123 @@ export default function AIAssistant() {
                 >
                   <p className="whitespace-pre-wrap">{m.text}</p>
 
+                  {m.options && m.options.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {m.options.map((opt) => (
+                        <button
+                          key={opt}
+                          onClick={() => {
+                            setMessages((prev) => [...prev, { role: 'user', text: opt }]);
+                            chatMutation.mutate(opt);
+                          }}
+                          className="text-xs px-2.5 py-1 rounded-md border bg-card text-foreground hover:bg-accent"
+                        >
+                          {opt}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
                   {m.preview && (
                     <div className="rounded border bg-card text-foreground p-3 space-y-2 text-xs">
                       <p className="font-semibold">Action Preview: {m.preview.summary}</p>
-                      {m.preview.items?.length > 0 && renderDataView(m.preview.items)}
+                      {m.actionId && m.preview.action === 'create_product' && m.preview.items?.[0] ? (
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
+                          <div>
+                            <label className="block text-[10px] text-muted-foreground">Name</label>
+                            <input
+                              className="w-full rounded border bg-background px-2 py-1 text-xs"
+                              value={previewEdits[m.actionId]?.name ?? m.preview.items[0].name}
+                              onChange={(e) =>
+                                setPreviewEdits((prev) => ({
+                                  ...prev,
+                                  [m.actionId!]: { ...(prev[m.actionId!] || {}), name: e.target.value },
+                                }))
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-muted-foreground">SKU</label>
+                            <input
+                              className="w-full rounded border bg-background px-2 py-1 text-xs"
+                              value={previewEdits[m.actionId]?.sku ?? m.preview.items[0].sku}
+                              onChange={(e) =>
+                                setPreviewEdits((prev) => ({
+                                  ...prev,
+                                  [m.actionId!]: { ...(prev[m.actionId!] || {}), sku: e.target.value },
+                                }))
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-muted-foreground">Category</label>
+                            <select
+                              className="w-full rounded border bg-background px-2 py-1 text-xs"
+                              value={previewEdits[m.actionId]?.category_id ?? ''}
+                              onChange={(e) =>
+                                setPreviewEdits((prev) => ({
+                                  ...prev,
+                                  [m.actionId!]: {
+                                    ...(prev[m.actionId!] || {}),
+                                    category_id: e.target.value ? Number(e.target.value) : null,
+                                  },
+                                }))
+                              }
+                            >
+                              <option value="">Unassigned</option>
+                              {categories.map((c) => (
+                                <option key={c.id} value={c.id}>{c.name}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-muted-foreground">Purchase Price</label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              className="w-full rounded border bg-background px-2 py-1 text-xs"
+                              value={previewEdits[m.actionId]?.purchase_price ?? m.preview.items[0].purchase_price}
+                              onChange={(e) =>
+                                setPreviewEdits((prev) => ({
+                                  ...prev,
+                                  [m.actionId!]: { ...(prev[m.actionId!] || {}), purchase_price: Number(e.target.value) },
+                                }))
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-muted-foreground">Selling Price</label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              className="w-full rounded border bg-background px-2 py-1 text-xs"
+                              value={previewEdits[m.actionId]?.selling_price ?? m.preview.items[0].selling_price}
+                              onChange={(e) =>
+                                setPreviewEdits((prev) => ({
+                                  ...prev,
+                                  [m.actionId!]: { ...(prev[m.actionId!] || {}), selling_price: Number(e.target.value) },
+                                }))
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-muted-foreground">Initial Stock</label>
+                            <input
+                              type="number"
+                              className="w-full rounded border bg-background px-2 py-1 text-xs"
+                              value={previewEdits[m.actionId]?.current_stock ?? m.preview.items[0].current_stock}
+                              onChange={(e) =>
+                                setPreviewEdits((prev) => ({
+                                  ...prev,
+                                  [m.actionId!]: { ...(prev[m.actionId!] || {}), current_stock: Number(e.target.value) },
+                                }))
+                              }
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        m.preview.items?.length > 0 && renderDataView(m.preview.items)
+                      )}
                       {m.actionId && (
                         <div className="flex gap-2 pt-1">
                           <button

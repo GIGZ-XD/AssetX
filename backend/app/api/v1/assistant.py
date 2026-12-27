@@ -37,7 +37,12 @@ def assistant_confirm(
     biz: Business = Depends(get_active_business),
 ):
     entry = consume_pending_action(payload.action_id, current_user.id, biz.id)
-    return execute_action(db, current_user.id, biz.id, entry["action"], entry["resolved_params"])
+    params = dict(entry["resolved_params"])
+    if payload.override_params:
+        for k, v in payload.override_params.items():
+            if k in ("name", "sku", "purchase_price", "selling_price", "current_stock", "min_stock_threshold", "category_id", "quantity"):
+                params[k] = v
+    return execute_action(db, current_user.id, biz.id, entry["action"], params)
 
 
 @router.post("/cancel")

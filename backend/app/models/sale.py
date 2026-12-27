@@ -37,6 +37,7 @@ class SaleItem(Base):
     product_id: Mapped[int] = mapped_column(Integer, ForeignKey("products.id", ondelete="RESTRICT"), index=True, nullable=False)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     total_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
 
     sale = relationship("Sale", back_populates="items")

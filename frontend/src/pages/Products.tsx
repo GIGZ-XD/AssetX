@@ -11,6 +11,8 @@ export default function Products() {
   const qc = useQueryClient();
 
   const [search, setSearch] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [sortByCategory, setSortByCategory] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState('');
   const [sku, setSku] = useState('');
@@ -283,15 +285,37 @@ export default function Products() {
       )}
 
       <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="h-4 w-4 absolute left-3 top-2.5 text-muted-foreground" />
-          <input
-            type="text"
-            placeholder="Search by name, SKU, or barcode..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full rounded-md border bg-card pl-9 pr-3 py-2 text-sm"
-          />
+        <div className="flex flex-wrap gap-2 flex-1">
+          <div className="relative flex-1 min-w-[200px] max-w-sm">
+            <Search className="h-4 w-4 absolute left-3 top-2.5 text-muted-foreground" />
+            <input
+              type="text"
+              placeholder="Search by name, SKU, or barcode..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full rounded-md border bg-card pl-9 pr-3 py-2 text-sm"
+            />
+          </div>
+          <select
+            value={selectedCategory}
+            onChange={(e) => setSelectedCategory(e.target.value)}
+            className="rounded-md border bg-card px-3 py-2 text-sm"
+          >
+            <option value="all">All Categories</option>
+            <option value="unassigned">Unassigned</option>
+            {categories.map((c) => (
+              <option key={c.id} value={String(c.id)}>{c.name}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => setSortByCategory((s) => !s)}
+            className={`rounded-md border px-3 py-2 text-sm font-medium transition-colors ${
+              sortByCategory ? 'bg-primary text-primary-foreground border-primary' : 'bg-card hover:bg-accent'
+            }`}
+          >
+            Sort by Category
+          </button>
         </div>
         <div className="flex flex-col items-end gap-1.5">
           <form
@@ -342,6 +366,7 @@ export default function Products() {
             <tr>
               <th className="p-3 font-medium">Product</th>
               <th className="p-3 font-medium">SKU</th>
+              <th className="p-3 font-medium">Category</th>
               <th className="p-3 font-medium">Cost</th>
               <th className="p-3 font-medium">Price</th>
               <th className="p-3 font-medium">Stock</th>
@@ -351,16 +376,32 @@ export default function Products() {
           </thead>
           <tbody>
             {isLoading ? (
-              <tr><td colSpan={7} className="p-4 text-center text-muted-foreground">Loading...</td></tr>
+              <tr><td colSpan={8} className="p-4 text-center text-muted-foreground">Loading...</td></tr>
             ) : products.length === 0 ? (
-              <tr><td colSpan={7} className="p-4 text-center text-muted-foreground">No products found.</td></tr>
+              <tr><td colSpan={8} className="p-4 text-center text-muted-foreground">No products found.</td></tr>
             ) : (
-              products.map((p) => {
-                const isLow = p.current_stock <= p.min_stock_threshold;
-                return (
-                  <tr key={p.id} className="border-b last:border-0 hover:bg-muted/30">
-                    <td className="p-3 font-medium">{p.name}</td>
-                    <td className="p-3 text-muted-foreground">{p.sku}</td>
+              (() => {
+                const catMap = new Map(categories.map((c) => [c.id, c.name]));
+                let filtered = products.filter((p) => {
+                  if (selectedCategory === 'unassigned') return !p.category_id;
+                  if (selectedCategory !== 'all') return String(p.category_id) === selectedCategory;
+                  return true;
+                });
+                if (sortByCategory) {
+                  filtered = [...filtered].sort((a, b) => {
+                    const ca = a.category_id ? catMap.get(a.category_id) || '' : 'zzz';
+                    const cb = b.category_id ? catMap.get(b.category_id) || '' : 'zzz';
+                    return ca.localeCompare(cb) || a.name.localeCompare(b.name);
+                  });
+                }
+                return filtered.map((p) => {
+                  const isLow = p.current_stock <= p.min_stock_threshold;
+                  const catName = p.category_id ? catMap.get(p.category_id) || 'Unassigned' : 'Unassigned';
+                  return (
+                    <tr key={p.id} className="border-b last:border-0 hover:bg-muted/30">
+                      <td className="p-3 font-medium">{p.name}</td>
+                      <td className="p-3 text-muted-foreground">{p.sku}</td>
+                      <td className="p-3 text-muted-foreground">{catName}</td>
                     <td className="p-3">{cur}{Number(p.purchase_price).toFixed(2)}</td>
                     <td className="p-3">{cur}{Number(p.selling_price).toFixed(2)}</td>
                     <td className="p-3 font-semibold">{p.current_stock} {p.unit}</td>
@@ -393,9 +434,10 @@ export default function Products() {
                         <Archive className="h-4 w-4" />
                       </button>
                     </td>
-                  </tr>
-                );
-              })
+                    </tr>
+                  );
+                });
+              })()
             )}
           </tbody>
         </table>
