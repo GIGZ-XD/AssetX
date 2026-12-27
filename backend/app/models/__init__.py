@@ -9,6 +9,7 @@ from app.models.sale import Sale, SaleItem
 from app.models.purchase import Purchase, PurchaseItem
 from app.models.returns import ReturnRecord
 from app.models.ml_metadata import ModelMetadata
+from app.models.import_history import ImportHistory
 
 __all__ = [
     "User",
@@ -25,4 +26,5 @@ __all__ = [
     "PurchaseItem",
     "ReturnRecord",
     "ModelMetadata",
+    "ImportHistory",
 ]

@@ -1,0 +1,85 @@
+import json
+from fastapi import APIRouter, Depends, File, Form, UploadFile
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.core.dependencies import get_current_user
+from app.database.connection import get_db
+from app.imports.column_mapper import detect_import_type, suggest_column_mapping
+from app.imports.import_service import execute_import
+from app.imports.import_validator import validate_import_rows
+from app.imports.spreadsheet_parser import parse_spreadsheet
+from app.models.import_history import ImportHistory
+from app.models.user import User
+
+router = APIRouter(prefix="/imports", tags=["Data Import"])
+
+
+class ImportExecuteRequest(BaseModel):
+    import_type: str
+    valid_rows: list[dict]
+    affect_stock: bool = False
+    filename: str = "upload.csv"
+    file_hash: str | None = None
+    allow_duplicate_file: bool = False
+
+
+@router.post("/preview")
+async def preview_import(
+    file: UploadFile = File(...),
+    import_type: str | None = Form(default=None),
+    column_mapping: str | None = Form(default=None),
+    sheet_name: str | None = Form(default=None),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    parsed = await parse_spreadsheet(file, sheet_name=sheet_name)
+    detected_type = import_type or detect_import_type(parsed["headers"])
+    mapping = json.loads(column_mapping) if column_mapping else suggest_column_mapping(parsed["headers"], detected_type)
+    validation = validate_import_rows(db, detected_type, parsed["rows"], mapping, file_hash=parsed["file_hash"])
+
+    return {
+        "filename": parsed["filename"],
+        "file_hash": parsed["file_hash"],
+        "sheet_names": parsed["sheet_names"],
+        "active_sheet": parsed["active_sheet"],
+        "headers": parsed["headers"],
+        "import_type": detected_type,
+        "column_mapping": mapping,
+        **validation,
+    }
+
+
+@router.post("/execute")
+def execute_import_endpoint(
+    payload: ImportExecuteRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return execute_import(
+        db,
+        import_type=payload.import_type,
+        valid_rows=payload.valid_rows,
+        affect_stock=payload.affect_stock,
+        user_id=current_user.id,
+        filename=payload.filename,
+        file_hash=payload.file_hash,
+        allow_duplicate_file=payload.allow_duplicate_file,
+    )
+
+
+@router.get("/history")
+def list_import_history(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    rows = db.query(ImportHistory).order_by(ImportHistory.created_at.desc()).limit(50).all()
+    return [
+        {
+            "id": r.id,
+            "filename": r.filename,
+            "file_hash": r.file_hash,
+            "import_type": r.import_type,
+            "imported_count": r.imported_count,
+            "affect_stock": r.affect_stock,
+            "created_at": r.created_at.isoformat(),
+        }
+        for r in rows
+    ]
