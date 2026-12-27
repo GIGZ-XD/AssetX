@@ -26,7 +26,13 @@ class OllamaClient:
         except Exception as exc:
             return {"available": False, "model": self.model, "reason": str(exc)}
 
-    def chat_json(self, system_prompt: str, user_message: str, temperature: float = 0.1) -> str:
+    def chat_json(
+        self,
+        system_prompt: str,
+        user_message: str,
+        temperature: float = 0.1,
+        json_schema: dict | None = None,
+    ) -> str:
         payload = {
             "model": self.model,
             "messages": [
@@ -34,7 +40,7 @@ class OllamaClient:
                 {"role": "user", "content": user_message},
             ],
             "stream": False,
-            "format": "json",
+            "format": json_schema if json_schema is not None else "json",
             "options": {
                 "temperature": temperature,
                 "num_ctx": 2048,

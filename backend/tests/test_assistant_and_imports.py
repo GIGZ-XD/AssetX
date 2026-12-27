@@ -164,3 +164,22 @@ def test_historical_sales_potential_duplicate_detection(ai_client):
 
     hist = ai_client.get("/api/v1/imports/history").json()
     assert len(hist) >= 2
+
+
+def test_forecast_and_recommendation_intents(ai_client):
+    with (
+        patch("app.assistant.ollama_client.ollama_client.check_status", return_value={"available": True, "model": "qwen2.5:1.5b"}),
+        patch("app.assistant.ollama_client.ollama_client.chat_json", return_value='{"action": "get_recommendations", "parameters": {}}'),
+    ):
+        res = ai_client.post("/api/v1/assistant/chat", json={"message": "Which products should I restock based on predicted demand for the next 7 days?"})
+        assert res.status_code == 200
+        assert res.json()["type"] == "result"
+        assert "recommendations" in res.json()["reply"].lower()
+
+    with (
+        patch("app.assistant.ollama_client.ollama_client.check_status", return_value={"available": True, "model": "qwen2.5:1.5b"}),
+        patch("app.assistant.ollama_client.ollama_client.chat_json", return_value='{"action": "get_forecast", "parameters": {"horizon_days": 7}}'),
+    ):
+        res = ai_client.post("/api/v1/assistant/chat", json={"message": "Predict demand for all products for the next 7 days."})
+        assert res.status_code == 200
+        assert res.json()["type"] == "result"

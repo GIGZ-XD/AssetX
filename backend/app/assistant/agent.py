@@ -1,4 +1,5 @@
 import json
+import logging
 from decimal import Decimal
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -17,8 +18,12 @@ from app.schemas.sale import SaleCreate, SaleItemCreate
 from app.schemas.supplier import SupplierCreate
 from app.services import analytics_service, inventory_service, product_service, sales_service, supplier_service
 
+logger = logging.getLogger(__name__)
+
 SYSTEM_PROMPT = """You are AssetX's offline business assistant. Extract the user's intent as strict JSON:
 {"action": "<action_name>", "parameters": {...}}
+
+IMPORTANT: ALL arguments MUST be inside "parameters", NEVER at the top level.
 
 Allowed actions:
 - search_products: {"query": str}
@@ -28,15 +33,15 @@ Allowed actions:
 - check_stock: {"product_name": str}
 - add_stock: {"product_name": str, "quantity": int}
 - deduct_stock: {"product_name": str, "quantity": int}
-- low_stock_products: {}
+- low_stock_products: {}  (ONLY for static minimum-stock threshold checks, e.g. "what is running low")
 - create_sale: {"items": [{"product_name": str, "quantity": int}], "payment_method": "cash"|"card"|"upi"}
 - sales_history: {"limit": int}
 - create_supplier: {"name": str, "phone": str, "lead_time_days": int}
 - get_revenue: {}
 - top_products: {}
 - inventory_valuation: {}
-- get_forecast: {"horizon_days": int}
-- get_recommendations: {}
+- get_forecast: {"horizon_days": 1|7|30, "product_name": str (optional)}  (for predicting future demand)
+- get_recommendations: {}  (for predictive restocking recommendations based on predicted demand)
 - train_model: {}
 - clarify: {"question": str}
 
@@ -52,16 +57,21 @@ def _build_context(db: Session) -> str:
 
 def _parse_intent_with_retry(user_message: str, context: str) -> IntentPayload:
     prompt = f"{SYSTEM_PROMPT}\n\nContext:\n{context}"
+    schema = IntentPayload.model_json_schema()
     last_err = None
     for attempt in range(2):
-        msg = user_message if attempt == 0 else f"{user_message}\n(Previous output was invalid JSON: {last_err}. Return valid JSON only.)"
-        raw = ollama_client.chat_json(prompt, msg)
+        msg = user_message if attempt == 0 else f"{user_message}\n(Previous output was invalid JSON: {last_err}. Put all arguments inside 'parameters'.)"
+        raw = ollama_client.chat_json(prompt, msg, json_schema=schema)
         try:
             data = json.loads(raw)
             return IntentPayload.model_validate(data)
         except Exception as exc:
             last_err = str(exc)
-    raise HTTPException(status_code=422, detail=f"Could not parse structured intent from local LLM: {last_err}")
+            logger.warning("Intent validation failed on attempt %d: %s | raw=%s", attempt + 1, last_err, raw)
+    raise HTTPException(
+        status_code=422,
+        detail="I couldn't understand that command clearly. Please rephrase it (for example: 'Predict demand for the next 7 days').",
+    )
 
 
 def handle_chat(db: Session, user_id: int, message: str) -> dict:
@@ -217,8 +227,17 @@ def execute_action(db: Session, user_id: int, action: str, params: dict) -> dict
         return {"type": "result", "reply": f"Retrieved {len(sales)} recent sales.", "data": [{"invoice": s.invoice_number, "total": float(s.total_amount), "date": s.sale_date.isoformat()} for s in sales]}
 
     if action == "get_forecast":
-        res = predict_product_demand(db, horizon_days=int(params.get("horizon_days", 7)))
-        return {"type": "result", "reply": res.get("message", "Demand forecast generated."), "data": res}
+        horizon = int(params.get("horizon_days", 7))
+        if horizon not in (1, 7, 30):
+            horizon = 7
+        res = predict_product_demand(db, horizon_days=horizon)
+        product_filter = str(params.get("product_name", "")).strip().lower()
+        if product_filter and res.get("predictions"):
+            res["predictions"] = [
+                p for p in res["predictions"]
+                if product_filter in p["product_name"].lower() or product_filter in p["sku"].lower()
+            ]
+        return {"type": "result", "reply": res.get("message", f"Demand forecast for next {horizon} day(s) generated."), "data": res}
 
     if action == "get_recommendations":
         recs = generate_restock_recommendations(db)
