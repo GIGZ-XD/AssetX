@@ -71,6 +71,7 @@ def create_sale(db: Session, business_id: int, payload: SaleCreate, user_id: int
             product_id=product.id,
             quantity=qty,
             unit_price=unit_price,
+            unit_cost=product.purchase_price,
             total_price=line_total,
         )
         db.add(sale_item)

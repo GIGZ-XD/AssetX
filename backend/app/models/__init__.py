@@ -11,6 +11,8 @@ from app.models.purchase import Purchase, PurchaseItem
 from app.models.returns import ReturnRecord
 from app.models.ml_metadata import ModelMetadata
 from app.models.import_history import ImportHistory
+from app.models.expense import Expense
+from app.models.forecast_snapshot import ForecastSnapshot
 
 __all__ = [
     "User",
@@ -29,4 +31,6 @@ __all__ = [
     "ReturnRecord",
     "ModelMetadata",
     "ImportHistory",
+    "Expense",
+    "ForecastSnapshot",
 ]

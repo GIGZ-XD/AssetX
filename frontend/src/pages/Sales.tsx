@@ -43,13 +43,14 @@ export default function Sales() {
               <th className="p-3 font-medium">Payment</th>
               <th className="p-3 font-medium">Total</th>
               <th className="p-3 font-medium">Status</th>
+              <th className="p-3 font-medium text-right">Invoices</th>
             </tr>
           </thead>
           <tbody>
             {isLoading ? (
-              <tr><td colSpan={6} className="p-4 text-center text-muted-foreground">Loading...</td></tr>
+              <tr><td colSpan={7} className="p-4 text-center text-muted-foreground">Loading...</td></tr>
             ) : sales.length === 0 ? (
-              <tr><td colSpan={6} className="p-4 text-center text-muted-foreground">No sales recorded yet.</td></tr>
+              <tr><td colSpan={7} className="p-4 text-center text-muted-foreground">No sales recorded yet.</td></tr>
             ) : (
               sales.map((s) => (
                 <tr key={s.id} className="border-b last:border-0">
@@ -59,6 +60,26 @@ export default function Sales() {
                   <td className="p-3 capitalize">{s.payment_method}</td>
                   <td className="p-3 font-semibold">{cur}{Number(s.total_amount).toFixed(2)}</td>
                   <td className="p-3 capitalize">{s.status}</td>
+                  <td className="p-3 text-right space-x-1">
+                    <button
+                      onClick={async () => {
+                        const res = await api.get(`/invoices/${s.id}/customer/pdf?paper=a4`, { responseType: 'blob' });
+                        window.open(window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' })), '_blank');
+                      }}
+                      className="rounded border px-2 py-1 text-xs hover:bg-accent"
+                    >
+                      Receipt
+                    </button>
+                    <button
+                      onClick={async () => {
+                        const res = await api.get(`/invoices/${s.id}/owner/pdf`, { responseType: 'blob' });
+                        window.open(window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' })), '_blank');
+                      }}
+                      className="rounded border px-2 py-1 text-xs hover:bg-accent"
+                    >
+                      Owner PDF
+                    </button>
+                  </td>
                 </tr>
               ))
             )}

@@ -101,12 +101,38 @@ export default function Billing() {
               </p>
             </div>
           </div>
-          <button
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-md border bg-card px-3 py-1.5 text-xs font-medium"
-          >
-            <Printer className="h-3.5 w-3.5" /> Print Invoice
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={async () => {
+                const res = await api.get(`/invoices/${lastSale.id}/customer/pdf?paper=a4`, { responseType: 'blob' });
+                const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+                window.open(url, '_blank');
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md border bg-card px-3 py-1.5 text-xs font-medium"
+            >
+              <Printer className="h-3.5 w-3.5" /> Customer Receipt (A4 PDF)
+            </button>
+            <button
+              onClick={async () => {
+                const res = await api.get(`/invoices/${lastSale.id}/customer/pdf?paper=thermal`, { responseType: 'blob' });
+                const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+                window.open(url, '_blank');
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md border bg-card px-3 py-1.5 text-xs font-medium"
+            >
+              80mm Thermal
+            </button>
+            <button
+              onClick={async () => {
+                const res = await api.get(`/invoices/${lastSale.id}/owner/pdf`, { responseType: 'blob' });
+                const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+                window.open(url, '_blank');
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground px-3 py-1.5 text-xs font-medium"
+            >
+              Owner Invoice PDF
+            </button>
+          </div>
         </div>
       )}
 
