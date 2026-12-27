@@ -1,0 +1,50 @@
+{
+  "project": "AssetX - Edge AI Driven Asset Inventory Management System",
+  "git_branch": "development",
+  "git_head": "ab5cae1",
+  "working_tree_clean": true,
+  "source_statistics": {
+    "total_app_source_files": 104,
+    "backend_python_loc": 5678,
+    "frontend_ts_tsx_loc": 4176,
+    "database_tables": 17,
+    "alembic_migrations": 4,
+    "frontend_pages": 13,
+    "backend_tests_passed": 16,
+    "backend_tests_total": 16
+  },
+  "demo_businesses": [
+    {
+      "id": 1,
+      "name": "My Store",
+      "type": "Retail",
+      "products": 4,
+      "sales": 99,
+      "revenue": 102663.0,
+      "gross_profit": 22683.0,
+      "ml_algorithm": "RandomForestRegressor",
+      "ml_mae": 1.7939,
+      "ml_rmse": 2.3264,
+      "ml_r2": 0.7968
+    },
+    {
+      "id": 2,
+      "name": "ByteHub Electronics",
+      "type": "Electronics",
+      "products": 4,
+      "sales": 222,
+      "revenue": 341814.0,
+      "gross_profit": 134214.0,
+      "ml_algorithm": "LinearRegression",
+      "ml_mae": 0.9268,
+      "ml_rmse": 2.2177,
+      "ml_r2": 0.2706
+    }
+  ],
+  "outstanding_limitations": [
+    "P1: No frontend Vitest/Playwright test files written yet.",
+    "P1: Historical forecast_snapshots table exists but is not yet populated during inference.",
+    "P2: product_id is passed as a numeric feature in Scikit-learn rather than OneHotEncoded.",
+    "P2: Offline Dexie.js IndexedDB mutation queue is not wired for offline writes when backend is stopped."
+  ]
+}

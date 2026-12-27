@@ -62,6 +62,12 @@ def route_deterministic(message: str) -> IntentPayload | None:
     if re.search(r"\b(?:list|show|all)\b.*\bsuppliers\b", low):
         return IntentPayload(action="list_suppliers", parameters={})
 
+    if re.search(r"\b(?:inventory|stock)\s+movements?\b|\bmovement\s+history\b", low):
+        return IntentPayload(action="inventory_movement_history", parameters={})
+
+    if re.search(r"\bmodel\s+status\b|\bactive\s+model\b", low):
+        return IntentPayload(action="get_model_status", parameters={})
+
     # 4. Receive purchase order: "Receive purchase order PO-123"
     m_rec = re.search(r"\breceive\b.*\b(PO-[A-Z0-9-]+|IMP-PO-[A-Z0-9-]+)\b", m, re.IGNORECASE)
     if m_rec:

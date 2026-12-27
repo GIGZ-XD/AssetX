@@ -9,7 +9,7 @@ from app.database.connection import get_db
 from app.models.business import Business
 from app.models.expense import Expense
 from app.models.product import Product
-from app.services import analytics_service
+from app.services import analytics_service, financial_service
 
 router = APIRouter(prefix="/insights", tags=["Business Insights"])
 
@@ -37,34 +37,14 @@ def get_business_performance(
     curr_sum = analytics_service.get_dashboard_summary(db, biz.id, start_date=start, end_date=end)
     prev_sum = analytics_service.get_dashboard_summary(db, biz.id, start_date=prev_start, end_date=prev_end)
 
-    curr_exp = Decimal(
-        str(
-            db.query(func.coalesce(func.sum(Expense.amount), 0))
-            .filter(
-                Expense.business_id == biz.id,
-                Expense.is_voided.is_(False),
-                Expense.expense_date >= start,
-                Expense.expense_date <= end,
-            )
-            .scalar()
-        )
-    )
-    prev_exp = Decimal(
-        str(
-            db.query(func.coalesce(func.sum(Expense.amount), 0))
-            .filter(
-                Expense.business_id == biz.id,
-                Expense.is_voided.is_(False),
-                Expense.expense_date >= prev_start,
-                Expense.expense_date <= prev_end,
-            )
-            .scalar()
-        )
-    )
+    curr_fin = financial_service.calculate_cogs_and_profit(db, biz.id, start_date=start, end_date=end)
+    prev_fin = financial_service.calculate_cogs_and_profit(db, biz.id, start_date=prev_start, end_date=prev_end)
 
-    net_op_profit = curr_sum.gross_profit - curr_exp
-    gp_margin = float((curr_sum.gross_profit / curr_sum.total_revenue * 100).quantize(Decimal("0.01"))) if curr_sum.total_revenue > 0 else 0.0
-    cogs = max(float(curr_sum.total_revenue - curr_sum.gross_profit), 0.0)
+    curr_exp = curr_fin["operating_expenses"]
+    prev_exp = prev_fin["operating_expenses"]
+    net_op_profit = curr_fin["net_operating_profit"]
+    gp_margin = curr_fin["gross_profit_margin_pct"]
+    cogs = float(curr_fin["cogs"])
 
     exp_rows = (
         db.query(Expense.category, func.coalesce(func.sum(Expense.amount), 0).label("amt"))

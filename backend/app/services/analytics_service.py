@@ -8,6 +8,7 @@ from app.models.inventory import InventoryMovement
 from app.models.product import Product
 from app.models.purchase import Purchase
 from app.models.sale import Sale, SaleItem
+from app.services import financial_service
 from app.schemas.analytics import (
     CategorySalesItem,
     DashboardSummary,
@@ -49,20 +50,8 @@ def get_dashboard_summary(
     total_sales_count = sales_q.count()
     total_revenue = Decimal(str(sales_q.with_entities(func.coalesce(func.sum(Sale.total_amount), 0)).scalar()))
 
-    # Gross profit = sum(sale_item.total_price - sale_item.quantity * product.purchase_price)
-    gp_q = (
-        db.query(
-            func.coalesce(func.sum(SaleItem.total_price - (SaleItem.quantity * Product.purchase_price)), 0)
-        )
-        .join(Sale, Sale.id == SaleItem.sale_id)
-        .join(Product, Product.id == SaleItem.product_id)
-        .filter(Sale.business_id == business_id, Sale.status == "completed")
-    )
-    if start_date:
-        gp_q = gp_q.filter(Sale.sale_date >= start_date)
-    if end_date:
-        gp_q = gp_q.filter(Sale.sale_date <= end_date)
-    gross_profit = Decimal(str(gp_q.scalar() or 0))
+    fin = financial_service.calculate_cogs_and_profit(db, business_id, start_date=start_date, end_date=end_date)
+    gross_profit = fin["gross_profit"]
 
     avg_order_value = (total_revenue / total_sales_count) if total_sales_count > 0 else Decimal("0.00")
 
@@ -99,7 +88,10 @@ def get_revenue_series(
         db.query(
             func.date(Sale.sale_date).label("day"),
             func.coalesce(func.sum(SaleItem.total_price), 0).label("rev"),
-            func.coalesce(func.sum(SaleItem.total_price - (SaleItem.quantity * Product.purchase_price)), 0).label("gp"),
+            func.coalesce(
+                func.sum(SaleItem.total_price - (SaleItem.quantity * func.coalesce(SaleItem.unit_cost, Product.purchase_price))),
+                0,
+            ).label("gp"),
             func.count(func.distinct(Sale.id)).label("cnt"),
         )
         .join(SaleItem, SaleItem.sale_id == Sale.id)

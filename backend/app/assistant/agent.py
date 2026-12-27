@@ -23,7 +23,7 @@ from app.schemas.product import CategoryCreate, ProductCreate, ProductUpdate
 from app.schemas.purchase import PurchaseCreate, PurchaseItemCreate
 from app.schemas.sale import SaleCreate, SaleItemCreate
 from app.schemas.supplier import SupplierCreate
-from app.services import analytics_service, expense_service, inventory_service, product_service, purchase_service, sales_service, supplier_service
+from app.services import analytics_service, expense_service, financial_service, inventory_service, product_service, purchase_service, sales_service, supplier_service
 
 logger = logging.getLogger(__name__)
 
@@ -323,6 +323,20 @@ def handle_chat(db: Session, user_id: int, business: Business, message: str) -> 
         resolved_params = {"name": name, "phone": params.get("phone"), "lead_time_days": int(params.get("lead_time_days", 3))}
         preview.update({"summary": f"Create supplier '{name}'", "items": [resolved_params]})
 
+    elif action == "create_expense":
+        amt = float(params.get("amount", 0))
+        desc = str(params.get("description", "")).strip()
+        cat = str(params.get("category", "Other")).strip() or "Other"
+        if amt <= 0 or not desc:
+            return {"type": "message", "reply": "Please provide an expense description and a positive amount."}
+        resolved_params = {
+            "category": cat,
+            "description": desc,
+            "amount": amt,
+            "payment_method": params.get("payment_method", "cash"),
+        }
+        preview.update({"summary": f"Record expense '{desc}' ({cat}) — {business.currency_symbol}{amt:.2f}", "items": [resolved_params]})
+
     elif action == "train_model":
         resolved_params = {}
         preview.update({"summary": "Train local Scikit-learn demand forecasting models on SQLite sales history", "items": []})
@@ -478,18 +492,45 @@ def execute_action(db: Session, user_id: int, business_id: int, action: str, par
         return {"type": "result", "reply": f"{len(prods)} product(s) are out of stock.", "data": [{"name": p.name, "sku": p.sku} for p in prods]}
 
     if action in ("get_gross_profit", "get_operating_profit", "get_profit_margin"):
-        summary = analytics_service.get_dashboard_summary(db, business_id)
-        exps = sum((e.amount for e in expense_service.list_expenses(db, business_id)), Decimal("0.00"))
-        op_profit = summary.gross_profit - exps
-        margin = float((summary.gross_profit / summary.total_revenue * 100).quantize(Decimal("0.01"))) if summary.total_revenue > 0 else 0.0
+        fin = financial_service.calculate_cogs_and_profit(db, business_id)
         return {
             "type": "result",
-            "reply": f"Gross Profit: {summary.gross_profit} ({margin}% margin) | Operating Expenses: {exps} | Net Operating Profit: {op_profit}",
-            "data": {"gross_profit": float(summary.gross_profit), "gross_margin_pct": margin, "operating_expenses": float(exps), "net_operating_profit": float(op_profit)},
+            "reply": f"Gross Profit: {fin['gross_profit']} ({fin['gross_profit_margin_pct']}% margin) | Operating Expenses: {fin['operating_expenses']} | Net Operating Profit: {fin['net_operating_profit']}",
+            "data": {
+                "gross_profit": float(fin["gross_profit"]),
+                "gross_margin_pct": fin["gross_profit_margin_pct"],
+                "operating_expenses": float(fin["operating_expenses"]),
+                "net_operating_profit": float(fin["net_operating_profit"]),
+            },
         }
 
     if action == "get_expenses":
         exps = expense_service.list_expenses(db, business_id)
         return {"type": "result", "reply": f"Found {len(exps)} active expense(s).", "data": [{"date": e.expense_date.date().isoformat(), "category": e.category, "description": e.description, "amount": float(e.amount)} for e in exps[:20]]}
+
+    if action == "create_expense":
+        exp = expense_service.create_expense(
+            db,
+            business_id,
+            ExpenseCreate(
+                category=params.get("category", "Other"),
+                description=params.get("description", "AI Assistant Expense"),
+                amount=Decimal(str(params["amount"])),
+                payment_method=params.get("payment_method", "cash"),
+            ),
+            user_id=user_id,
+        )
+        return {"type": "result", "reply": f"Recorded expense '{exp.description}' ({exp.category}) for {exp.amount}.", "data": {"id": exp.id, "amount": float(exp.amount)}}
+
+    if action == "inventory_movement_history":
+        movs = inventory_service.list_movements(db, business_id, limit=20)
+        return {"type": "result", "reply": f"Retrieved {len(movs)} recent inventory movements.", "data": [{"product_id": m.product_id, "type": m.movement_type, "change": m.quantity_change, "after": m.stock_after, "date": m.created_at.date().isoformat()} for m in movs]}
+
+    if action == "get_model_status":
+        from app.models.ml_metadata import ModelMetadata
+        meta = db.query(ModelMetadata).filter(ModelMetadata.business_id == business_id, ModelMetadata.is_active.is_(True)).order_by(ModelMetadata.trained_at.desc()).first()
+        if not meta:
+            return {"type": "result", "reply": "No trained Edge AI model yet for this business.", "data": {"model_ready": False}}
+        return {"type": "result", "reply": f"Active model: {meta.algorithm} (v{meta.version}, RMSE: {meta.rmse}).", "data": {"algorithm": meta.algorithm, "version": meta.version, "mae": meta.mae, "rmse": meta.rmse, "r2_score": meta.r2_score}}
 
     return {"type": "message", "reply": f"Unsupported action: {action}"}
