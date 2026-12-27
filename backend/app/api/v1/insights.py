@@ -9,7 +9,7 @@ from app.database.connection import get_db
 from app.models.business import Business
 from app.models.expense import Expense
 from app.models.product import Product
-from app.services import analytics_service
+from app.services import analytics_service, financial_service
 
 router = APIRouter(prefix="/insights", tags=["Business Insights"])
 
@@ -37,34 +37,70 @@ def get_business_performance(
     curr_sum = analytics_service.get_dashboard_summary(db, biz.id, start_date=start, end_date=end)
     prev_sum = analytics_service.get_dashboard_summary(db, biz.id, start_date=prev_start, end_date=prev_end)
 
-    curr_exp = Decimal(
-        str(
-            db.query(func.coalesce(func.sum(Expense.amount), 0))
-            .filter(
-                Expense.business_id == biz.id,
-                Expense.is_voided.is_(False),
-                Expense.expense_date >= start,
-                Expense.expense_date <= end,
-            )
-            .scalar()
-        )
-    )
-    prev_exp = Decimal(
-        str(
-            db.query(func.coalesce(func.sum(Expense.amount), 0))
-            .filter(
-                Expense.business_id == biz.id,
-                Expense.is_voided.is_(False),
-                Expense.expense_date >= prev_start,
-                Expense.expense_date <= prev_end,
-            )
-            .scalar()
-        )
-    )
+    curr_fin = financial_service.calculate_cogs_and_profit(db, biz.id, start_date=start, end_date=end)
+    prev_fin = financial_service.calculate_cogs_and_profit(db, biz.id, start_date=prev_start, end_date=prev_end)
 
-    net_op_profit = curr_sum.gross_profit - curr_exp
-    gp_margin = float((curr_sum.gross_profit / curr_sum.total_revenue * 100).quantize(Decimal("0.01"))) if curr_sum.total_revenue > 0 else 0.0
-    cogs = max(float(curr_sum.total_revenue - curr_sum.gross_profit), 0.0)
+    curr_exp = curr_fin["operating_expenses"]
+    prev_exp = prev_fin["operating_expenses"]
+    net_op_profit = curr_fin["net_operating_profit"]
+    gp_margin = curr_fin["gross_profit_margin_pct"]
+    cogs = float(curr_fin["cogs"])
+    rev_float = float(curr_sum.total_revenue)
+    op_margin = round((float(net_op_profit) / rev_float) * 100.0, 2) if rev_float > 0 else 0.0
+    profit_growth = _pct_change(curr_sum.gross_profit, prev_sum.gross_profit)
+    net_profit_growth = _pct_change(net_op_profit, prev_fin["net_operating_profit"])
+
+    prev_series_raw = analytics_service.get_revenue_series(db, biz.id, start_date=prev_start, end_date=prev_end)
+    prev_series = [
+        {"date": p.date, "revenue": float(p.revenue), "gross_profit": float(p.gross_profit)}
+        for p in prev_series_raw
+    ]
+
+    exp_daily_rows = (
+        db.query(func.date(Expense.expense_date).label("d"), func.coalesce(func.sum(Expense.amount), 0).label("amt"))
+        .filter(
+            Expense.business_id == biz.id,
+            Expense.is_voided.is_(False),
+            Expense.expense_date >= start,
+            Expense.expense_date <= end,
+        )
+        .group_by(func.date(Expense.expense_date))
+        .order_by(func.date(Expense.expense_date).asc())
+        .all()
+    )
+    expense_daily = [{"date": str(r.d), "amount": float(Decimal(str(r.amt)).quantize(Decimal("0.01")))} for r in exp_daily_rows]
+
+    # Monthly revenue comparison over the last 12 months
+    yr_start = now - timedelta(days=365)
+    yr_series = analytics_service.get_revenue_series(db, biz.id, start_date=yr_start, end_date=now)
+    monthly_map: dict[str, dict] = {}
+    for pt in yr_series:
+        m_key = pt.date[:7]
+        if m_key not in monthly_map:
+            monthly_map[m_key] = {"month": m_key, "revenue": 0.0, "gross_profit": 0.0}
+        monthly_map[m_key]["revenue"] = round(monthly_map[m_key]["revenue"] + float(pt.revenue), 2)
+        monthly_map[m_key]["gross_profit"] = round(monthly_map[m_key]["gross_profit"] + float(pt.gross_profit), 2)
+    monthly_revenue = sorted(monthly_map.values(), key=lambda x: x["month"])
+
+    top_prods = analytics_service.get_product_performance(db, biz.id, limit=12, ascending=False, start_date=start, end_date=end)
+    prod_lookup = {p.id: p for p in db.query(Product).filter(Product.business_id == biz.id).all()}
+    product_profitability = []
+    for tp in top_prods:
+        p_obj = prod_lookup.get(tp.product_id)
+        unit_cost = float(p_obj.purchase_price) if p_obj else 0.0
+        rev_p = float(tp.total_revenue)
+        cogs_p = round(unit_cost * tp.total_sold, 2)
+        gp_p = round(rev_p - cogs_p, 2)
+        margin_p = round((gp_p / rev_p) * 100.0, 1) if rev_p > 0 else 0.0
+        product_profitability.append({
+            "product_id": tp.product_id,
+            "name": tp.name,
+            "units_sold": tp.total_sold,
+            "revenue": rev_p,
+            "cogs": cogs_p,
+            "gross_profit": gp_p,
+            "margin_pct": margin_p,
+        })
 
     exp_rows = (
         db.query(Expense.category, func.coalesce(func.sum(Expense.amount), 0).label("amt"))
@@ -118,15 +154,22 @@ def get_business_performance(
             "cogs": round(cogs, 2),
             "gross_profit": float(curr_sum.gross_profit),
             "prev_gross_profit": float(prev_sum.gross_profit),
+            "profit_growth_pct": profit_growth,
             "gross_profit_margin_pct": gp_margin,
             "operating_expenses": float(curr_exp),
             "prev_operating_expenses": float(prev_exp),
             "net_operating_profit": float(net_op_profit),
+            "net_profit_growth_pct": net_profit_growth,
+            "operating_margin_pct": op_margin,
             "total_orders": curr_sum.total_sales_count,
             "average_order_value": float(curr_sum.average_order_value),
         },
         "expense_breakdown": expense_breakdown,
         "cost_split": cost_split,
+        "prev_series": prev_series,
+        "expense_daily": expense_daily,
+        "monthly_revenue": monthly_revenue,
+        "product_profitability": product_profitability,
         "insights": insights,
     }
 
@@ -151,6 +194,10 @@ def get_inventory_intelligence(
             "product_id": p.id,
             "name": p.name,
             "sku": p.sku,
+            "category_id": p.category_id,
+            "supplier_id": p.supplier_id,
+            "purchase_price": float(p.purchase_price),
+            "selling_price": float(p.selling_price),
             "current_stock": p.current_stock,
             "min_stock_threshold": p.min_stock_threshold,
             "valuation": float((Decimal(p.current_stock) * p.purchase_price).quantize(Decimal("0.01"))),

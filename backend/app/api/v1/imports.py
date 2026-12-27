@@ -1,5 +1,6 @@
 import json
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+import uuid
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -16,6 +17,8 @@ from app.models.user import User
 
 router = APIRouter(prefix="/imports", tags=["Data Import"])
 
+_PENDING_PREVIEWS: dict[str, dict] = {}
+
 
 class ImportExecuteRequest(BaseModel):
     import_type: str
@@ -24,6 +27,7 @@ class ImportExecuteRequest(BaseModel):
     filename: str = "upload.csv"
     file_hash: str | None = None
     allow_duplicate_file: bool = False
+    preview_id: str | None = None
 
 
 @router.post("/preview")
@@ -33,6 +37,7 @@ async def preview_import(
     column_mapping: str | None = Form(default=None),
     sheet_name: str | None = Form(default=None),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
     biz: Business = Depends(get_active_business),
 ):
     parsed = await parse_spreadsheet(file, sheet_name=sheet_name)
@@ -40,7 +45,17 @@ async def preview_import(
     mapping = json.loads(column_mapping) if column_mapping else suggest_column_mapping(parsed["headers"], detected_type)
     validation = validate_import_rows(db, biz.id, detected_type, parsed["rows"], mapping, file_hash=parsed["file_hash"])
 
+    preview_id = uuid.uuid4().hex
+    _PENDING_PREVIEWS[preview_id] = {
+        "user_id": current_user.id,
+        "business_id": biz.id,
+        "import_type": detected_type,
+        "file_hash": parsed["file_hash"],
+        "used": False,
+    }
+
     return {
+        "preview_id": preview_id,
         "business_id": biz.id,
         "business_name": biz.name,
         "filename": parsed["filename"],
@@ -61,6 +76,21 @@ def execute_import_endpoint(
     current_user: User = Depends(get_current_user),
     biz: Business = Depends(get_active_business),
 ):
+    if payload.preview_id:
+        meta = _PENDING_PREVIEWS.get(payload.preview_id)
+        if not meta:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Import preview not found or expired.")
+        if meta["user_id"] != current_user.id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized for this import preview.")
+        if meta["business_id"] != biz.id:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Active business changed since preview. Please re-upload in the target business.",
+            )
+        if meta["used"]:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This import preview has already been executed.")
+        meta["used"] = True
+
     return execute_import(
         db,
         business_id=biz.id,

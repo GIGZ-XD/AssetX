@@ -96,9 +96,16 @@ def execute_import(
 
         elif import_type == "historical_sales":
             for row in valid_rows:
-                prod = db.query(Product).filter(Product.id == row["product_id"]).first()
+                prod = (
+                    db.query(Product)
+                    .filter(Product.id == row["product_id"], Product.business_id == business_id)
+                    .first()
+                )
                 if not prod:
-                    raise HTTPException(status_code=400, detail=f"Product ID {row['product_id']} not found")
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Product ID {row['product_id']} not found in active business",
+                    )
 
                 qty = int(row["quantity"])
                 if affect_stock and prod.current_stock < qty:
@@ -162,9 +169,16 @@ def execute_import(
 
         elif import_type == "inventory_adjustments":
             for row in valid_rows:
-                prod = db.query(Product).filter(Product.id == row["product_id"]).first()
+                prod = (
+                    db.query(Product)
+                    .filter(Product.id == row["product_id"], Product.business_id == business_id)
+                    .first()
+                )
                 if not prod:
-                    raise HTTPException(status_code=400, detail=f"Product ID {row['product_id']} not found")
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Product ID {row['product_id']} not found in active business",
+                    )
 
                 m_type = row["movement_type"]
                 qty = int(row["quantity"])
