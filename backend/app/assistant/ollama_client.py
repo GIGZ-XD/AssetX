@@ -40,6 +40,7 @@ class OllamaClient:
                 {"role": "user", "content": user_message},
             ],
             "stream": False,
+            "keep_alive": -1,
             "format": json_schema if json_schema is not None else "json",
             "options": {
                 "temperature": temperature,
