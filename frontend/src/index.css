@@ -22,26 +22,39 @@
     --input: 214.3 31.8% 91.4%;
     --ring: 221.2 83.2% 53.3%;
     --radius: 0.5rem;
+    --chart-revenue: #2563eb;
+    --chart-profit: #10b981;
+    --chart-expense: #f59e0b;
+    --chart-forecast: #8b5cf6;
+    --chart-danger: #ef4444;
+    --chart-grid: #e2e8f0;
   }
 
   .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-    --card: 222.2 84% 7%;
-    --card-foreground: 210 40% 98%;
-    --primary: 217.2 91.2% 59.8%;
-    --primary-foreground: 222.2 47.4% 11.2%;
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 224.3 76.3% 48%;
+    color-scheme: dark;
+    --background: 0 0% 7.1%;
+    --foreground: 220 13% 91%;
+    --card: 240 6% 15.1%;
+    --card-foreground: 24 25% 97%;
+    --primary: 221 50% 70%;
+    --primary-foreground: 220 18% 9.6%;
+    --secondary: 240 5% 17%;
+    --secondary-foreground: 220 13% 91%;
+    --muted: 240 5% 12%;
+    --muted-foreground: 240 5% 63%;
+    --accent: 240 5% 19%;
+    --accent-foreground: 24 25% 97%;
+    --destructive: 0 53% 68%;
+    --destructive-foreground: 220 18% 9.6%;
+    --border: 240 5% 23%;
+    --input: 240 5% 12%;
+    --ring: 221 50% 70%;
+    --chart-revenue: #8BA4D9;
+    --chart-profit: #79B89A;
+    --chart-expense: #D9B477;
+    --chart-forecast: #B09BD6;
+    --chart-danger: #D98282;
+    --chart-grid: #38383E;
   }
 }
 
@@ -52,4 +65,14 @@
   body {
     @apply bg-background text-foreground font-sans;
   }
+}
+
+.dark .recharts-default-tooltip {
+  background-color: #29292E !important;
+  border-color: #48484F !important;
+  color: #FAF7F5 !important;
+}
+
+.dark .recharts-cartesian-axis-tick-value {
+  fill: #A8A8B2;
 }

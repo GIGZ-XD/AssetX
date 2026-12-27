@@ -65,14 +65,9 @@ export default function MainLayout() {
   const SidebarContent = () => (
     <div className="flex flex-col h-full">
       <div className="p-3 border-b space-y-2">
-        <div className="flex items-center gap-3 px-1">
-          <div className="h-9 w-9 rounded-lg bg-primary flex items-center justify-center text-primary-foreground font-bold shrink-0">
-            AX
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="font-semibold text-sm truncate">{business?.name || 'AssetX'}</p>
-            <p className="text-[11px] text-muted-foreground truncate">{business?.business_type || 'Edge AI Inventory'}</p>
-          </div>
+        <div className="px-2">
+          <p className="font-semibold text-sm truncate">{business?.name || 'AssetX'}</p>
+          <p className="text-[11px] text-muted-foreground truncate">{business?.business_type || 'Edge AI Inventory'}</p>
         </div>
         {businesses.length > 0 && (
           <select
@@ -100,8 +95,8 @@ export default function MainLayout() {
             className={({ isActive }) =>
               `flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
                 isActive
-                  ? 'bg-primary text-primary-foreground'
-                  : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+                  ? 'bg-primary text-primary-foreground dark:bg-[#30394B] dark:text-[#CBD9F5]'
+                  : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground dark:text-[#A8A8B2] dark:hover:bg-[#2B2B30] dark:hover:text-[#FAF7F5]'
               }`
             }
           >
@@ -130,7 +125,7 @@ export default function MainLayout() {
   return (
     <div className="min-h-screen flex bg-background">
       {/* Desktop Sidebar */}
-      <aside className="hidden md:flex md:w-60 md:flex-col border-r bg-card shrink-0">
+      <aside className="hidden md:flex md:w-60 md:flex-col border-r bg-card dark:bg-[#191919] shrink-0">
         <SidebarContent />
       </aside>
 
@@ -152,7 +147,7 @@ export default function MainLayout() {
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-14 border-b bg-card px-4 flex items-center justify-between shrink-0">
+        <header className="h-14 border-b bg-card dark:bg-[#191919] px-4 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
             <button
               onClick={() => setMobileOpen(true)}

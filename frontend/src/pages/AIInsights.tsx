@@ -23,7 +23,7 @@ import { useAuth } from '@/context/AuthContext';
 
 type Tab = 'performance' | 'inventory' | 'predictive' | 'models';
 
-const PIE_COLORS = ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444', '#06b6d4'];
+const PIE_COLORS = ['var(--chart-revenue)', 'var(--chart-profit)', 'var(--chart-expense)', 'var(--chart-forecast)', 'var(--chart-danger)', '#83B9BE'];
 
 export default function AIInsights() {
   const { business } = useAuth();
