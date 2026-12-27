@@ -118,12 +118,33 @@ export interface DashboardSummary {
   total_sales_count: number;
   total_revenue: number;
   today_revenue: number;
+  gross_profit: number;
+  average_order_value: number;
 }
 
 export interface RevenuePoint {
   date: string;
   revenue: number;
+  gross_profit: number;
   sales_count: number;
+}
+
+export interface CategorySalesItem {
+  category: string;
+  revenue: number;
+  units_sold: number;
+}
+
+export interface StockMovementPoint {
+  date: string;
+  additions: number;
+  reductions: number;
+}
+
+export interface PurchaseVsSalesPoint {
+  date: string;
+  sales_revenue: number;
+  purchase_spending: number;
 }
 
 export interface ProductPerformanceItem {

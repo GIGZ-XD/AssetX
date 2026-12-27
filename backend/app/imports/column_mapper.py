@@ -50,11 +50,28 @@ IMPORT_SCHEMAS = {
             "lead_time_days": ["lead time", "lead_time_days", "days"],
         },
     },
+    "historical_purchases": {
+        "required": ["date", "supplier", "product", "quantity", "unit_cost"],
+        "optional": ["invoice_number", "notes"],
+        "aliases": {
+            "date": ["date", "purchase date", "purchase_date"],
+            "supplier": ["supplier", "supplier name", "vendor"],
+            "product": ["product", "product name", "sku", "item"],
+            "quantity": ["quantity", "qty", "units"],
+            "unit_cost": ["unit cost", "unit_cost", "cost", "purchase price", "rate"],
+            "invoice_number": ["invoice", "invoice number", "invoice_number", "reference", "ref"],
+            "notes": ["notes", "remarks"],
+        },
+    },
 }
 
 
 def detect_import_type(headers: list[str]) -> str:
     lower_headers = {h.lower().strip() for h in headers}
+    if any(k in lower_headers for k in ("unit cost", "unit_cost", "purchase date", "purchase_date")) or (
+        "date" in lower_headers and "supplier" in lower_headers and ("quantity" in lower_headers or "qty" in lower_headers)
+    ):
+        return "historical_purchases"
     if any(k in lower_headers for k in ("invoice", "invoice number", "sale date")) or (
         "date" in lower_headers and ("quantity" in lower_headers or "qty" in lower_headers)
     ):

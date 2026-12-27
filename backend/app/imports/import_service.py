@@ -8,6 +8,7 @@ from app.models.category import Category
 from app.models.import_history import ImportHistory
 from app.models.inventory import InventoryMovement
 from app.models.product import Product
+from app.models.purchase import Purchase, PurchaseItem
 from app.models.sale import Sale, SaleItem
 from app.models.supplier import Supplier
 
@@ -206,6 +207,64 @@ def execute_import(
                         lead_time_days=int(row.get("lead_time_days", 3)),
                     )
                 )
+                created_count += 1
+
+        elif import_type == "historical_purchases":
+            for row in valid_rows:
+                sup = db.query(Supplier).filter(Supplier.id == row["supplier_id"], Supplier.business_id == business_id).first()
+                prod = db.query(Product).filter(Product.id == row["product_id"], Product.business_id == business_id).first()
+                if not sup or not prod:
+                    raise HTTPException(status_code=400, detail="Invalid supplier or product for active business.")
+
+                qty = int(row["quantity"])
+                u_cost = Decimal(str(row["unit_cost"])).quantize(Decimal("0.01"))
+                total = (u_cost * qty).quantize(Decimal("0.01"))
+                p_dt = datetime.fromisoformat(row["date"])
+                if p_dt.tzinfo is None:
+                    p_dt = p_dt.replace(tzinfo=timezone.utc)
+
+                ref_no = row.get("invoice_number") or f"IMP-PO-{p_dt.strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}"
+                purchase = Purchase(
+                    business_id=business_id,
+                    reference_number=ref_no,
+                    supplier_id=sup.id,
+                    user_id=user_id,
+                    total_amount=total,
+                    status="received",
+                    notes=row.get("notes") or ("Imported historical purchase" if not affect_stock else "Imported purchase (stock added)"),
+                    purchase_date=p_dt,
+                )
+                db.add(purchase)
+                db.flush()
+
+                db.add(
+                    PurchaseItem(
+                        purchase_id=purchase.id,
+                        product_id=prod.id,
+                        quantity=qty,
+                        unit_cost=u_cost,
+                        total_cost=total,
+                    )
+                )
+
+                if affect_stock:
+                    s_before = prod.current_stock
+                    s_after = s_before + qty
+                    prod.current_stock = s_after
+                    db.add(
+                        InventoryMovement(
+                            business_id=business_id,
+                            product_id=prod.id,
+                            movement_type="purchase",
+                            quantity_change=qty,
+                            stock_before=s_before,
+                            stock_after=s_after,
+                            reference_type="purchase",
+                            reference_id=purchase.id,
+                            notes=f"Imported purchase {ref_no}",
+                            created_by=user_id,
+                        )
+                    )
                 created_count += 1
 
         if file_hash:
