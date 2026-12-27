@@ -114,3 +114,44 @@ def test_multi_business_isolation_and_switching(mb_client):
 
     prev2 = mb_client.post("/api/v1/imports/preview", files={"file": ("items.csv", csv_data.encode(), "text/csv")}, headers={"X-Business-Id": str(b2_id)}).json()
     assert prev2["duplicate_file"] is False
+
+    # 7. Product edit, category assignment, duplicate SKU, and cross-business rejection
+    cat2 = mb_client.post(
+        "/api/v1/products/categories",
+        json={"name": "Electronics Accessories"},
+        headers={"X-Business-Id": str(b2_id)},
+    )
+    assert cat2.status_code == 201
+    cat2_id = cat2.json()["id"]
+
+    p2_id = p2.json()["id"]
+    upd = mb_client.put(
+        f"/api/v1/products/{p2_id}",
+        json={"name": "Beta Cable Pro", "category_id": cat2_id, "selling_price": 175},
+        headers={"X-Business-Id": str(b2_id)},
+    )
+    assert upd.status_code == 200
+    assert upd.json()["id"] == p2_id
+    assert upd.json()["category_id"] == cat2_id
+    assert upd.json()["name"] == "Beta Cable Pro"
+
+    # Cross-business category assignment must be rejected
+    cross_cat = mb_client.put(
+        f"/api/v1/products/{p1.json()['id']}",
+        json={"category_id": cat2_id},
+        headers={"X-Business-Id": "1"},
+    )
+    assert cross_cat.status_code == 400
+
+    # Duplicate SKU within same business must be rejected
+    p2_extra = mb_client.post(
+        "/api/v1/products",
+        json={"name": "Beta Charger", "sku": "CHG-001", "purchase_price": 50, "selling_price": 90, "current_stock": 5},
+        headers={"X-Business-Id": str(b2_id)},
+    ).json()
+    dup_sku2 = mb_client.put(
+        f"/api/v1/products/{p2_extra['id']}",
+        json={"sku": "SHARED-001"},
+        headers={"X-Business-Id": str(b2_id)},
+    )
+    assert dup_sku2.status_code == 400

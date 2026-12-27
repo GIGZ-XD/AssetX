@@ -101,6 +101,12 @@ def update_product(db: Session, business_id: int, product_id: int, payload: Prod
     if "barcode" in data and data["barcode"] and data["barcode"] != product.barcode:
         if db.query(Product).filter(Product.business_id == business_id, Product.barcode == data["barcode"]).first():
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Barcode already exists")
+    if data.get("category_id") is not None:
+        if not db.query(Category).filter(Category.id == data["category_id"], Category.business_id == business_id).first():
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid category for this business")
+    if data.get("supplier_id") is not None:
+        if not db.query(Supplier).filter(Supplier.id == data["supplier_id"], Supplier.business_id == business_id).first():
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid supplier for this business")
 
     for field, value in data.items():
         setattr(product, field, value)
